@@ -70,20 +70,21 @@ JSON, потому что base64-алфавит стандартный и пор
 ## Как проверить
 
 ```bash
-# 1. Экстрактор как macOS-скрипт (те же файлы, что в апке)
-swiftc -o .tmp/kinogo/build/probe \
-  KinotV/Sources/HTTP.swift KinotV/Sources/VideoSource.swift \
-  KinotV/Sources/KinogoExtractor.swift .tmp/kinogo/build/main.swift
-.tmp/kinogo/build/probe 'матрица'
-
-# 2. Проверка воспроизведения: мастер разбираем и пробуем варианты по очереди
-python3 .tmp/kinogo/verify.py 'матрица'
+# Один скрипт: собирает swift-пробу из файлов апки, гоняет два resolve подряд,
+# каждый проверяет ffprobe (hls, duration > 0, видео + аудио).
+python3 tools/kinogo/verify.py 'матрица'
 ```
 
-`verify.py` берёт URL из скрипта, читает мастер-плейлист, гоняет `ffprobe` по
-вариантам (1080 → 240) с таймаутом на каждый и требует `format_name=hls`,
-`duration > 0`, видеодорожку с шириной и аудиодорожку. Признак «работает» —
-две попытки подряд.
+`tools/kinogo/verify.py` — единственная проверка, которой стоит верить:
+
+1. запускает `tools/kinogo/probe.swift`, слинкованный с настоящими
+   `HTTP.swift`, `VideoSource.swift` и `KinogoExtractor.swift` (код не дублируется);
+2. читает мастер-плейлист и пробует варианты по очереди (1080 → 240) с таймаутом
+   на каждый;
+3. требует `format_name=hls`, `duration > 0`, видеодорожку с шириной и
+   аудиодорожку; печатает, какой вариант подтвердился.
+
+Признак «работает» — две попытки подряд.
 
 Регэксп по HTML — не проверка: ссылка считается найденной только после `ffprobe`.
 
