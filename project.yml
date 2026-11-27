@@ -1,0 +1,23 @@
+name: KinotV
+options:
+  bundleIdPrefix: personal
+  deploymentTarget:
+    tvOS: "17.0"
+  createIntermediateGroups: true
+targets:
+  KinotV:
+    type: application
+    platform: tvOS
+    sources:
+      - KinotV
+    info:
+      path: KinotV/Info.plist
+      properties:
+        CFBundleDisplayName: KinotV
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: personal.kinotv
+        CODE_SIGN_STYLE: Automatic
+        # DEVELOPMENT_TEAM: XXXXXXXXXXXXXX  # впиши свой Team ID или выбери в Xcode
