@@ -23,6 +23,17 @@ Developer Mode включится там же. Дальше `Cmd+R` — апка
 Бесплатный Apple ID: подписка живёт **7 дней**. Апка не откроется — просто пересобери в Xcode (`Cmd+R`),
 подпись обновится. Платный разработчик ($99/год) — раз в год.
 
+## Проверочные скрипты
+
+`tools/kinogo/` — проверка экстракции на Mac (см. `docs/kinogo.md`). Python-окружение
+поднимается само: direnv читает `.envrc`, uv создаёт `.venv` из Python 3.14 (pyenv) и
+ставит ruff. Первый заход в каталог — `direnv allow .`.
+
+```bash
+python3 tools/kinogo/verify.py 'матрица'   # два resolve + ffprobe
+ruff check tools/                          # линт (конфиг в pyproject.toml)
+```
+
 ## План
 
 1. Kinogo: поиск → iframe → m3u8 → воспроизведение. Экстракция доведена и проверена
