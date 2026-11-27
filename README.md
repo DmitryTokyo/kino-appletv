@@ -25,7 +25,8 @@ Developer Mode включится там же. Дальше `Cmd+R` — апка
 
 ## План
 
-1. Kinogo: поиск → iframe → m3u8 → воспроизведение (скелет уже в `KinotV/Sources/KinogoSource.swift`, TODO внутри).
+1. Kinogo: поиск → iframe → m3u8 → воспроизведение. Экстракция доведена и проверена
+   на Mac (`docs/kinogo.md`), осталась сборка на приставке.
 2. Rezka: порт декодера из https://github.com/voidboost/hdrezka-swiftui .
 3. Потом: постеры, история, озвучки/качества Rezka.
 

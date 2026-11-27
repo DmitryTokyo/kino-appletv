@@ -24,3 +24,8 @@ protocol VideoSource {
     func search(_ query: String) async throws -> [Movie]
     func resolve(_ movie: Movie) async throws -> ResolvedStream
 }
+
+enum SourceError: Error {
+    case playerIframeNotFound
+    case streamURLNotFound
+}
