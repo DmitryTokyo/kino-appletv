@@ -8,6 +8,9 @@ struct Movie: Identifiable, Hashable {
     /// Страница фильма на сайте — вход в resolve.
     let pageURL: URL
     let posterURL: URL?
+    /// Страны производства из карточки выдачи: «США», «Корея Южная».
+    /// Пусто, если источник их не печатает (прямая ссылка).
+    var countries: [String] = []
 }
 
 struct ResolvedStream {

@@ -64,10 +64,24 @@ struct KinogoExtractor {
                 sourceName: "Kinogo",
                 title: Self.decodeHTMLEntities(title),
                 pageURL: pageURL,
-                posterURL: poster.flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+                posterURL: poster.flatMap { URL(string: $0, relativeTo: base)?.absoluteURL },
+                countries: Self.countries(in: block)
             ))
         }
         return movies
+    }
+
+    /// Страны из карточки выдачи: `<b>Страна:</b><a …>США</a>, <a …>Австралия</a>`.
+    /// Список бывает пустым — тогда подпись остаётся без страны, но не ломается.
+    static func countries(in block: String) -> [String] {
+        guard let span = HTTP.firstMatch(
+            in: block,
+            pattern: #"(?s)<b>Страна:</b>(.*?)</span>"#,
+            group: 1
+        ) else { return [] }
+        return matches(in: span, pattern: #"<a [^>]*>([^<]+)</a>"#)
+            .map { decodeHTMLEntities($0).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
     }
 
     // MARK: - Шаг 1.5. Карточка фильма
