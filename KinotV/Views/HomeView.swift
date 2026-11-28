@@ -10,30 +10,32 @@ struct HomeView: View {
 
     private let sources: [VideoSource] = [KinogoSource(), DirectSource()]
 
-    /// 4 постера 400×600 в ряд: 4·400 + 3·40 = 1720 — влезает в 1760 доступных
-    /// на 1080p. Сетка, а не List: на телевизоре постеры читаются рядами.
+    /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — ровно столько ширины даёт
+    /// 1080p минус поля экрана и отступ сетки. Сетка, а не List: на телевизоре
+    /// постеры читаются рядами, как в Plex.
     private let columns = Array(
-        repeating: GridItem(.fixed(PosterButton.width), spacing: 40, alignment: .top),
-        count: 4
+        repeating: GridItem(.fixed(PosterButton.width), spacing: 32, alignment: .top),
+        count: 6
     )
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 20) {
+            VStack(spacing: 16) {
                 TextField("Фильм или прямая ссылка", text: $query)
                     .onSubmit(runSearch)
                     .frame(maxWidth: 700)
 
                 if !status.isEmpty {
                     Text(status).foregroundStyle(.secondary)
-                } else if let focused {
+                } else if !results.isEmpty {
                     // Длинное название обрезается в ячейке — полностью видно здесь.
-                    Text("\(focused.title) · \(focused.sourceName)")
+                    // Строка есть всегда, чтобы сетка не прыгала при появлении фокуса.
+                    Text(focused.map { "\($0.title) · \($0.sourceName)" } ?? " ")
                         .foregroundStyle(.secondary)
                 }
 
                 ScrollView {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 48) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
                         ForEach(results) { movie in
                             PosterButton(movie: movie, isFocused: focusedID == movie.id) {
                                 play(movie)
@@ -88,8 +90,8 @@ struct HomeView: View {
 /// Постер 400×600 и название под ним: 2 строки, дальше «…».
 /// Полное название показывает HomeView в строке над сеткой.
 private struct PosterButton: View {
-    static let width: CGFloat = 400
-    static let posterHeight: CGFloat = 600
+    static let width: CGFloat = 260
+    static let posterHeight: CGFloat = 390
 
     let movie: Movie
     let isFocused: Bool
@@ -97,7 +99,7 @@ private struct PosterButton: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 10) {
                 PosterImage(url: movie.posterURL)
                     .frame(width: Self.width, height: Self.posterHeight)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -108,14 +110,14 @@ private struct PosterButton: View {
                     }
 
                 Text(movie.title)
-                    .font(.system(size: 30))
+                    .font(.system(size: 24))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .foregroundStyle(isFocused ? .white : .secondary)
                     .frame(width: Self.width, alignment: .leading)
             }
-            .scaleEffect(isFocused ? 1.06 : 1, anchor: .center)
-            .shadow(color: .black.opacity(0.7), radius: isFocused ? 26 : 10, y: isFocused ? 16 : 6)
+            .scaleEffect(isFocused ? 1.04 : 1, anchor: .center)
+            .shadow(color: .black.opacity(0.7), radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .zIndex(isFocused ? 1 : 0)
         }
