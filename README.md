@@ -48,11 +48,16 @@ Team ID уже прописан в `project.yml` (`DEVELOPMENT_TEAM`), bundle id
   терминала: `xcodebuild -scheme KinotV -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' build`.
 - Перезапуск на приставке после правок: `tools/deploy.sh`.
 - Подпись истекла (прошло 7 дней, апка не открывается): снова `tools/deploy.sh`.
+- Своя иконка: положить картинку в `tools/icon/personal.jpg` и запустить
+  `tools/icon/make.sh`. Файл в `.gitignore`, PNG ассетов тоже генерируются:
+  у того, кто клонирует проект, останется дефолтная иконка.
 
 ## Что уже работает
 
 - **Kinogo** — поиск → страница фильма → плеер cinemar.cc → играбельный HLS.
   Проверено на живом сайте (`ffprobe` дважды подряд) и на Apple TV.
+- **Иконка** — нейтральный кинокадр на ночном градиенте, два слоя с параллаксом
+  и Top Shelf. Своя картинка: `tools/icon/personal.jpg` + `tools/icon/make.sh`.
 - **Плеер** — системный `AVPlayerViewController`: перемотка, инфопанель, дорожки.
 - **Прямая ссылка** — `.m3u8`/`.mp4` руками, чтобы отдельно проверить плеер.
 
@@ -74,8 +79,10 @@ KinotV/Sources/
   RezkaSource.swift      заглушка под Rezka
   DirectSource.swift     прямая ссылка
 KinotV/Views/            HomeView (поиск) и PlayerView (AVPlayerViewController)
+KinotV/Assets.xcassets/  иконка 400x240 и 1280x768 (два слоя) и Top Shelf
 tools/setup.sh           подготовка машины и проекта
 tools/deploy.sh          сборка, подпись, установка на Apple TV
+tools/icon/              make.sh: иконка; personal.* — своя картинка (не в git)
 tools/kinogo/            проверка рецепта без приставки
 docs/kinogo.md           цепочка запросов, обфускация, точки поломки
 docs/apple-tv.md         ручные шаги: Apple ID, сопряжение, подпись

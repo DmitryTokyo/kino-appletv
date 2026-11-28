@@ -31,6 +31,10 @@ xcodebuild -showsdks | grep -q 'tvOS' || die "В Xcode нет tvOS SDK — об�
 # Уже установленная платформа: команда отрабатывает быстро и ничего не качает.
 xcodebuild -downloadPlatform tvOS
 
+step "Иконка"
+# Дефолтная, если нет tools/icon/personal.jpg — своя картинка не в git.
+tools/icon/make.sh
+
 step "Проект"
 xcodegen generate
 

@@ -5,3 +5,7 @@ xcuserdata/
 build/
 .tmp/
 .venv/
+
+# Личная иконка и PNG ассетов: генерируются tools/icon/make.sh
+tools/icon/personal.*
+KinotV/Assets.xcassets/App Icon & Top Shelf Image.brandassets/**/*.png
