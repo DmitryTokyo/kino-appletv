@@ -30,6 +30,10 @@ tools/deploy.sh   # подпись, сборка, установка и запу
   «Настройки»). Файла нет после клонирования: `setup.sh` создаёт его из
   `config/sources.example.json`, реальные домены в git не попадают.
   В коде адресов нет, это проверяет `tools/check-config.sh`.
+- Список просмотренного синхронизируется с приватным Gist, если есть
+  `config/sync.json` с токеном GitHub (право только `gist`). Шаблон —
+  `config/sync.example.json`; файла нет — список хранится только на приставке.
+  Гист апка создаёт сама и находит по имени файла, id нигде не хранится.
 - Если `deploy.sh` не находит приставку — это ручной шаг человека, см. ниже.
 
 ## Что делает только человек (один раз)
@@ -95,24 +99,31 @@ Team ID уже прописан в `project.yml` (`DEVELOPMENT_TEAM`), bundle id
 ## Что дальше
 
 - Выбор озвучки, качества и серии (сейчас берётся первая из плейлиста).
-- История просмотра.
 
 ## Устройство
 
 ```
 config/sources.example.json  шаблон конфига: пути и хосты, без единого адреса
 config/sources.json          локальные домены и зеркала; создаёт setup.sh, в git не попадает
+config/sync.example.json     шаблон токена Gist для синхронизации списка
+config/sync.json             токен GitHub (право gist), в git не попадает
 KinotV/Sources/
   VideoSource.swift      протокол источника, Movie, ResolvedStream
   HTTP.swift             URLSession с браузерными заголовками
   SourcesConfig.swift    модель конфига и перебор зеркал
   ConfigStore.swift      конфиг бандла + правки из настроек (UserDefaults)
+  WatchedList.swift      список просмотренного: отметки и JSON
+  WatchedStore.swift     он же в UserDefaults, для UI
+  SyncConfig.swift       токен Gist из конфига бандла
+  GistWatch.swift        разбор ответов GitHub и обмен с Gist API
+  WatchSync.swift        чтение при старте, запись с задержкой
   KinogoSource.swift     источник Kinogo поверх экстрактора
   KinogoExtractor.swift  вся работа с сайтом и обфускацией плеера
   KinogoRecipe.swift     селекторы и константы разметки в одном месте
   RecipeCheck.swift      цепочка по шагам: диагностика на приставке и на Mac
   DirectSource.swift     прямая ссылка
 KinotV/Views/            HomeView (поиск), DetailView, PlayerView,
+                         WatchedView (просмотренное),
                          SettingsView (зеркала и хосты), DiagnosticsView
 KinotV/Assets.xcassets/  иконка 400x240 и 1280x768 (два слоя) и Top Shelf
 tools/setup.sh           подготовка машины и проекта

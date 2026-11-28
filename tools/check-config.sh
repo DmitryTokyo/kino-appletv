@@ -6,9 +6,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Единственное исключение — API GitHub для синхронизации списка в Gist: это не
+# домен источника, он не вращается и в экстракции не участвует.
 if grep -rEn 'https?://[A-Za-z0-9.-]+\.[A-Za-z]{2,}' \
     --include='*.swift' --include='*.py' \
-    KinotV tools; then
+    KinotV tools | grep -v 'api\.github\.com'; then
     printf '\nАдрес сайта в коде. Перенеси его в config/sources.json.\n' >&2
     exit 1
 fi

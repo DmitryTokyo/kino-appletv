@@ -54,6 +54,17 @@ struct WatchedList: Codable, Equatable {
     /// Свежие сверху: последнее отмеченное видно первым.
     private(set) var entries: [WatchedEntry] = []
 
+    init(entries: [WatchedEntry] = []) {
+        self.entries = entries
+    }
+
+    /// Файл в гисте можно править руками: пустой объект или пропавший ключ
+    /// читаются как пустой список, а не как ошибка декодирования.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try container.decodeIfPresent([WatchedEntry].self, forKey: .entries) ?? []
+    }
+
     var isEmpty: Bool { entries.isEmpty }
     var count: Int { entries.count }
 
