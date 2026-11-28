@@ -23,6 +23,17 @@ jobs:
       - name: Сгенерировать проект
         run: xcodegen generate
 
+      # Разбор страниц и обфускация плеера: офлайн, без симулятора и без сети.
+      - name: Тесты
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project KinotV.xcodeproj \
+            -scheme KinotVTests \
+            -destination 'platform=macOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+
       # Подпись в CI не нужна: собираем под симулятор без сертификата команды.
       - name: Собрать под tvOS Simulator
         run: |

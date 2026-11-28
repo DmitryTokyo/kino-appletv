@@ -55,6 +55,9 @@ Team ID уже прописан в `project.yml` (`DEVELOPMENT_TEAM`), bundle id
   терминала: `xcodebuild -scheme KinotV -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' build`.
 - Перезапуск на приставке после правок: `tools/deploy.sh`.
 - Подпись истекла (прошло 7 дней, апка не открывается): снова `tools/deploy.sh`.
+- Тесты разбора и обфускации (офлайн, секунды):
+  `xcodebuild test -project KinotV.xcodeproj -scheme KinotVTests -destination 'platform=macOS'`.
+  Покрыто то, что ломается молча: выдача, карточка фильма, плейлист, декод блоба.
 - Своя иконка: положить картинку в `tools/icon/personal.jpg` и запустить
   `tools/icon/make.sh`. Файл в `.gitignore`, PNG ассетов тоже генерируются:
   у того, кто клонирует проект, останется дефолтная иконка.
