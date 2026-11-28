@@ -4,8 +4,8 @@
 
 ## Настройки репозитория
 
-- Работаем прямо в `main`, проект личный.
-- Remote: https://github.com/DmitryTokyo/kino-appletv (публичный), пушим в `main`.
+- Ветка на задачу → push → PR → зелёная сборка → merge в `main`. Прямо в `main` не коммитим.
+- Remote: https://github.com/DmitryTokyo/kino-appletv (публичный), итог уходит в `main` через PR.
 - Общаемся и пишем задачи на русском.
 - Общие правила: `~/dev/agent/workflow/README.md`. Правила репозитория важнее общих.
 
@@ -19,6 +19,7 @@
 - `tools/deploy.sh` — подпись, сборка в `.tmp/build`, установка и запуск на
   сопряжённой Apple TV. Основной способ проверить на приставке.
 - `python3 tools/kinogo/verify.py 'матрица'` — проверка экстрактора без приставки.
+- PR собирает GitHub Actions (`.github/workflows/build.yml`): tvOS Simulator, без подписи.
 
 Team ID — `DEVELOPMENT_TEAM` в `project.yml`, bundle id — `com.dmitrytokyo.kinotv`.
 
