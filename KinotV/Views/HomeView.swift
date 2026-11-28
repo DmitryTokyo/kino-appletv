@@ -87,7 +87,7 @@ struct HomeView: View {
     }
 }
 
-/// Постер 400×600 и название под ним: 2 строки, дальше «…».
+/// Постер 260×390 и название под ним: 2 строки, дальше «…».
 /// Полное название показывает HomeView в строке над сеткой.
 private struct PosterButton: View {
     static let width: CGFloat = 260
@@ -117,6 +117,9 @@ private struct PosterButton: View {
             .zIndex(isFocused ? 1 : 0)
         }
         .buttonStyle(.plain)
+        // Системная подсветка фокуса — светлая плашка вокруг всей ячейки, она
+        // залезает на соседей. Оставляем только своё приближение.
+        .focusEffectDisabled()
         .frame(width: Self.width)
     }
 }

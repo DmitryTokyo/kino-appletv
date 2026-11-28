@@ -16,6 +16,9 @@ targets:
         CFBundleDisplayName: KinotV
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
+        # Кинотеатр всегда тёмный, независимо от темы Apple TV: иначе фон
+        # становится светло-серым, а системная подсветка фокуса — белой плашкой.
+        UIUserInterfaceStyle: Dark
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv
