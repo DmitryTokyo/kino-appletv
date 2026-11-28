@@ -115,10 +115,13 @@ private struct PosterButton: View {
             .shadow(color: .black.opacity(0.7), radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .zIndex(isFocused ? 1 : 0)
+            // tvOS 26 рисует на фокусе Liquid Glass-подсветку: светлую плашку
+            // вокруг ячейки, которая залезает на подписи соседей. Гасим её на
+            // всех уровнях — свой эффект фокуса только приближение и тень.
+            .hoverEffectDisabled()
         }
         .buttonStyle(.plain)
-        // Системная подсветка фокуса — светлая плашка вокруг всей ячейки, она
-        // залезает на соседей. Оставляем только своё приближение.
+        .hoverEffectDisabled()
         .focusEffectDisabled()
         .frame(width: Self.width)
     }
