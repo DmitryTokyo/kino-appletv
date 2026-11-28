@@ -3,9 +3,11 @@ import SwiftUI
 
 struct PlayerView: View {
     let stream: ResolvedStream
+    /// Доля просмотра 0…1: плеер сообщает её раз в пять секунд, пока идёт видео.
+    var onProgress: ((Double) -> Void)? = nil
 
     var body: some View {
-        VideoPlayerController(stream: stream)
+        VideoPlayerController(stream: stream, onProgress: onProgress)
             .ignoresSafeArea()
     }
 }
@@ -13,6 +15,11 @@ struct PlayerView: View {
 /// Готовый системный плеер: перемотка, инфопанель, выбор дорожек — всё из коробки.
 private struct VideoPlayerController: UIViewControllerRepresentable {
     let stream: ResolvedStream
+    let onProgress: ((Double) -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onProgress: onProgress)
+    }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         // На tvOS нет AVURLAssetHTTPHeaderFieldsKey — заголовки в AVURLAsset не
@@ -21,10 +28,44 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         // проксировать поток через AVAssetResourceLoaderDelegate.
         let asset = AVURLAsset(url: stream.url)
         let controller = AVPlayerViewController()
-        controller.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
-        controller.player?.play()
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        controller.player = player
+        context.coordinator.start(player: player)
+        player.play()
         return controller
     }
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
+
+    /// Тикающий наблюдатель живёт в координаторе: без него его не снять,
+    /// а не снятый наблюдатель ломает плеер при выходе с экрана.
+    final class Coordinator {
+        private let onProgress: ((Double) -> Void)?
+        private weak var player: AVPlayer?
+        private var observer: Any?
+
+        init(onProgress: ((Double) -> Void)?) {
+            self.onProgress = onProgress
+        }
+
+        func start(player: AVPlayer) {
+            self.player = player
+            observer = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 5, preferredTimescale: 600),
+                queue: .main
+            ) { [weak self] time in
+                guard let self, let item = self.player?.currentItem else { return }
+                // У HLS длительность появляется не сразу; без неё долю не посчитать.
+                let duration = item.duration.seconds
+                guard duration.isFinite, duration > 0 else { return }
+                let fraction = time.seconds / duration
+                guard fraction.isFinite else { return }
+                self.onProgress?(min(max(fraction, 0), 1))
+            }
+        }
+
+        deinit {
+            if let observer { player?.removeTimeObserver(observer) }
+        }
+    }
 }

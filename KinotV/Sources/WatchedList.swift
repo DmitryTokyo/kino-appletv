@@ -1,5 +1,15 @@
 import Foundation
 
+/// Состояние просмотра — то, что видно на постере в выдаче.
+enum WatchStatus: Equatable {
+    /// Не начинали.
+    case unstarted
+    /// Начали, но не дошли до конца: доля 0…1 для жёлтого кольца.
+    case inProgress(Double)
+    /// Досмотрели (или отметили вручную) — зелёная галочка.
+    case watched
+}
+
 /// Запись о просмотре: снимок карточки на момент отметки.
 ///
 /// Метаданные копируются, а не подтягиваются с сайта заново: список остаётся
@@ -12,6 +22,9 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
     let pageURL: URL
     var posterURL: URL?
     var watchedAt: Date
+    /// Доля просмотра 0…1. Единица — досмотрели или отметили вручную.
+    /// В старых записях поля нет — тогда фильм считается просмотренным.
+    var progress: Double = 1
 
     init(
         id: String,
@@ -19,7 +32,8 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
         sourceName: String,
         pageURL: URL,
         posterURL: URL? = nil,
-        watchedAt: Date = Date()
+        watchedAt: Date = Date(),
+        progress: Double = 1
     ) {
         self.id = id
         self.title = title
@@ -27,18 +41,45 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
         self.pageURL = pageURL
         self.posterURL = posterURL
         self.watchedAt = watchedAt
+        self.progress = progress
     }
 
-    init(movie: Movie, watchedAt: Date = Date()) {
+    init(movie: Movie, watchedAt: Date = Date(), progress: Double = 1) {
         self.init(
             id: movie.id,
             title: movie.title,
             sourceName: movie.sourceName,
             pageURL: movie.pageURL,
             posterURL: movie.posterURL,
-            watchedAt: watchedAt
+            watchedAt: watchedAt,
+            progress: progress
         )
     }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        sourceName = try container.decode(String.self, forKey: .sourceName)
+        pageURL = try container.decode(URL.self, forKey: .pageURL)
+        posterURL = try container.decodeIfPresent(URL.self, forKey: .posterURL)
+        watchedAt = try container.decode(Date.self, forKey: .watchedAt)
+        progress = try container.decodeIfPresent(Double.self, forKey: .progress) ?? 1
+    }
+
+    /// Что показать рядом с названием.
+    var status: WatchStatus {
+        if progress >= Self.watchedThreshold { return .watched }
+        if progress > Self.startedThreshold { return .inProgress(progress) }
+        return .unstarted
+    }
+
+    /// Досмотрели: 90% достаточно, титры и обрыв записи не мешают.
+    static let watchedThreshold = 0.9
+    /// Начали: первые проценты — ещё не «в процессе», это случайная заставка.
+    static let startedThreshold = 0.02
+    /// Мельче этого прогресс не двигаем: иначе каждый тик плеера уходит в Gist.
+    static let progressStep = 0.01
 
     /// Карточка для сетки и страницы фильма: страны в списке не нужны.
     var movie: Movie {
@@ -72,6 +113,32 @@ struct WatchedList: Codable, Equatable {
         entries.contains { $0.id == id }
     }
 
+    /// Что показать рядом с названием в выдаче.
+    func status(of id: String) -> WatchStatus {
+        entries.first { $0.id == id }?.status ?? .unstarted
+    }
+
+    /// Начать или продолжить просмотр. Прогресс только растёт: вернулись к
+    /// началу — кольцо не должно откатиться назад.
+    mutating func setProgress(_ value: Double, for entry: WatchedEntry) {
+        let clamped = min(max(value, 0), 1)
+        let finished = clamped >= WatchedEntry.watchedThreshold
+
+        if let index = entries.firstIndex(where: { $0.id == entry.id }) {
+            let current = entries[index]
+            let next = finished ? 1 : max(current.progress, clamped)
+            guard next != current.progress else { return }
+            // Мельче шага не пишем: иначе тики плеера каждую секунду уходят в Gist.
+            guard next == 1 || next - current.progress >= WatchedEntry.progressStep else { return }
+            entries[index].progress = next
+        } else {
+            var fresh = entry
+            fresh.progress = finished ? 1 : clamped
+            entries.append(fresh)
+            sort()
+        }
+    }
+
     /// Отметить просмотренным или снять отметку.
     mutating func toggle(_ entry: WatchedEntry) {
         if contains(entry.id) {
@@ -98,14 +165,15 @@ struct WatchedList: Codable, Equatable {
     }
 
     /// Объединение двух списков (локальный и удалённый): по каждому id
-    /// остаётся более ранняя отметка, дубликаты выкидываются.
+    /// остаётся более ранняя отметка и больший прогресс, дубликаты выкидываются.
     static func merged(_ lhs: WatchedList, _ rhs: WatchedList) -> WatchedList {
         var result = lhs
         for entry in rhs.entries {
             if let index = result.entries.firstIndex(where: { $0.id == entry.id }) {
-                if entry.watchedAt < result.entries[index].watchedAt {
-                    result.entries[index] = entry
-                }
+                var kept = result.entries[index]
+                kept.progress = max(kept.progress, entry.progress)
+                if entry.watchedAt < kept.watchedAt { kept.watchedAt = entry.watchedAt }
+                result.entries[index] = kept
             } else {
                 result.entries.append(entry)
             }

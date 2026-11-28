@@ -122,4 +122,83 @@ struct WatchedListTests {
         #expect(restored.posterURL == original.posterURL)
         #expect(restored.sourceName == original.sourceName)
     }
+
+    // MARK: - Прогресс и значок
+
+    @Test("Новая запись — просмотрено целиком")
+    func newEntryIsWatched() {
+        let entry = WatchedEntry(movie: movie())
+        #expect(entry.progress == 1)
+        #expect(entry.status == .watched)
+    }
+
+    @Test("Начали смотреть — жёлтое кольцо с долей")
+    func inProgress() {
+        var list = WatchedList()
+        list.setProgress(0.45, for: WatchedEntry(movie: movie()))
+
+        #expect(list.status(of: "123") == .inProgress(0.45))
+    }
+
+    @Test("90% — уже досмотрено, кольцо становится галочкой")
+    func finishedAtThreshold() {
+        var list = WatchedList()
+        list.setProgress(0.92, for: WatchedEntry(movie: movie()))
+
+        #expect(list.status(of: "123") == .watched)
+        #expect(list.entries[0].progress == 1)
+    }
+
+    @Test("Прогресс не откатывается назад")
+    func progressNeverGoesBack() {
+        var list = WatchedList()
+        let entry = WatchedEntry(movie: movie(), progress: 0.7)
+        list.add(entry)
+
+        list.setProgress(0.2, for: WatchedEntry(movie: movie()))
+        #expect(list.entries[0].progress == 0.7)
+    }
+
+    @Test("Мельче процента прогресс не двигаем — иначе каждый тик плеера в Gist")
+    func skipTinySteps() {
+        var list = WatchedList()
+        list.add(WatchedEntry(movie: movie(), progress: 0.3))
+
+        list.setProgress(0.305, for: WatchedEntry(movie: movie()))
+        #expect(list.entries[0].progress == 0.3)
+
+        list.setProgress(0.32, for: WatchedEntry(movie: movie()))
+        #expect(list.entries[0].progress == 0.32)
+    }
+
+    @Test("Незнакомый фильм попадает в список с прогрессом")
+    func progressCreatesEntry() {
+        var list = WatchedList()
+        list.setProgress(0.15, for: WatchedEntry(movie: movie()))
+
+        #expect(list.contains("123"))
+        #expect(list.status(of: "123") == .inProgress(0.15))
+    }
+
+    @Test("Старый JSON без progress читается как просмотренный")
+    func oldEntryWithoutProgress() throws {
+        let json = """
+        {"entries": [{"id": "1", "title": "Матрица", "sourceName": "Kinogo",
+          "pageURL": "https://kinogo.ec/film/1.html", "watchedAt": "2026-11-28T07:56:20Z"}]}
+        """
+        let list = try #require(WatchedList.decoded(from: Data(json.utf8)))
+
+        #expect(list.status(of: "1") == .watched)
+    }
+
+    @Test("Слияние берёт больший прогресс")
+    func mergeKeepsMaxProgress() {
+        var local = WatchedList()
+        local.add(WatchedEntry(movie: movie(), progress: 0.4))
+        var remote = WatchedList()
+        remote.add(WatchedEntry(movie: movie(), progress: 0.8))
+
+        let merged = WatchedList.merged(local, remote)
+        #expect(merged.entries[0].progress == 0.8)
+    }
 }

@@ -63,7 +63,7 @@ struct WatchedView: View {
                     PosterButton(
                         movie: entry.movie,
                         isFocused: focusedID == entry.id,
-                        isWatched: true
+                        status: entry.status
                     ) {
                         details = entry.movie
                     }

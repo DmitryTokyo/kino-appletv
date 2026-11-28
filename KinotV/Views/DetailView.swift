@@ -18,7 +18,8 @@ struct DetailView: View {
     /// Отметка «просмотрено» живёт в UserDefaults, поэтому переживает
     /// переподпись и перезапуск.
     @ObservedObject private var watched = WatchedStore.shared
-    private var isWatched: Bool { watched.isWatched(movie) }
+    private var watchStatus: WatchStatus { watched.status(of: movie) }
+    private var isWatched: Bool { watchStatus == .watched }
 
     private var title: String { info?.title ?? strippingYear(movie.title) }
     private var posterURL: URL? { info?.posterURL ?? movie.posterURL }
@@ -164,6 +165,12 @@ struct DetailView: View {
                             .controlSize(.large)
                             .foregroundStyle(isWatched ? Color.green : Color.white.opacity(0.85))
 
+                            if case let .inProgress(progress) = watchStatus {
+                                Text("Начато: \(Int(progress * 100))%")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(.yellow)
+                            }
+
                             if !status.isEmpty {
                                 Text(status)
                                     .font(.system(size: 22))
@@ -184,7 +191,10 @@ struct DetailView: View {
             set: { if !$0 { stream = nil } }
         )) {
             if let stream {
-                PlayerView(stream: stream)
+                PlayerView(stream: stream) { progress in
+                    // Прогресс из плеера: 90% — фильм считается досмотренным.
+                    watched.setProgress(progress, for: movie)
+                }
             }
         }
     }
