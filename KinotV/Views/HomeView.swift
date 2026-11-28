@@ -59,7 +59,7 @@ struct HomeView: View {
                             PosterButton(
                                 movie: movie,
                                 isFocused: focusedID == movie.id,
-                                isWatched: watched.isWatched(movie)
+                                status: watched.status(of: movie)
                             ) {
                                 details = movie
                             }
@@ -115,8 +115,8 @@ struct PosterButton: View {
 
     let movie: Movie
     let isFocused: Bool
-    /// Галочка в углу постера: фильм уже отмечен просмотренным.
-    var isWatched: Bool = false
+    /// Значок рядом с названием: просмотрено, начато или ничего.
+    var status: WatchStatus = .unstarted
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -138,23 +138,23 @@ struct PosterButton: View {
             VStack(alignment: .leading, spacing: 10) {
                 PosterImage(url: movie.posterURL)
                     .frame(width: Self.width, height: Self.posterHeight)
-                    .overlay(alignment: .topTrailing) {
-                        if isWatched {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 30))
-                                .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .green)
-                                .padding(12)
-                        }
-                    }
                     .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                Text(movie.title)
-                    .font(.system(size: 24))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(titleColor)
-                    .frame(width: Self.width, alignment: .leading)
+                // Значок стоит перед названием, в начале строки — так его видно,
+                // не отрывая глаз от текста, и он не закрывает постер.
+                HStack(alignment: .top, spacing: 10) {
+                    if status != .unstarted {
+                        WatchBadge(status: status)
+                            .padding(.top, 4)
+                    }
+                    Text(movie.title)
+                        .font(.system(size: 24))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .foregroundStyle(titleColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(width: Self.width, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.04 : 1, anchor: .center)
             .shadow(color: .black.opacity(0.7), radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)

@@ -27,8 +27,12 @@ final class WatchedStore: ObservableObject {
 
     // MARK: - Чтение
 
+    func status(of movie: Movie) -> WatchStatus {
+        list.status(of: movie.id)
+    }
+
     func isWatched(_ movie: Movie) -> Bool {
-        list.contains(movie.id)
+        status(of: movie) == .watched
     }
 
     // MARK: - Отметки
@@ -40,8 +44,14 @@ final class WatchedStore: ObservableObject {
     }
 
     func markWatched(_ movie: Movie) {
+        setProgress(1, for: movie)
+    }
+
+    /// Прогресс из плеера: 0…1. Досмотрели — запись становится «просмотрено».
+    func setProgress(_ value: Double, for movie: Movie) {
         var next = list
-        next.add(WatchedEntry(movie: movie))
+        next.setProgress(value, for: WatchedEntry(movie: movie))
+        guard next != list else { return }
         apply(next)
     }
 
