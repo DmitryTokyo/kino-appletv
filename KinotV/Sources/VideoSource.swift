@@ -34,8 +34,3 @@ protocol VideoSource {
 extension VideoSource {
     func info(_ movie: Movie) async throws -> MovieInfo? { nil }
 }
-
-enum SourceError: Error {
-    case playerIframeNotFound
-    case streamURLNotFound
-}
