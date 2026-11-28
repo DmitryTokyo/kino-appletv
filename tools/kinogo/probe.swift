@@ -1,39 +1,59 @@
 import Foundation
 
-/// Проверка рецепта Kinogo на Mac: запрос → страница → плеер → играбельный HLS.
-/// Линкуется с настоящими файлами апки (`KinogoExtractor`, `HTTP`, `VideoSource`),
-/// поэтому проверяет именно тот код, который уедет на приставку.
+/// Проверка цепочки источника на Mac: поиск → страница → плеер → HLS.
 ///
-/// Запуск — через `tools/kinogo/verify.py`, он же проверяет поток в ffprobe.
+/// Линкуется с настоящими файлами апки (`KinogoExtractor`, `KinogoRecipe`,
+/// `SourcesConfig`, `RecipeCheck`, `HTTP`, `VideoSource`), поэтому проверяет
+/// именно тот код, который уедет на приставку. Адреса берутся из
+/// `config/sources.json` — в скрипте их нет.
+///
+/// Запуск: `tools/kinogo/probe.swift <запрос> [путь к конфигу]`; обычно через
+/// `tools/kinogo/verify.py`, который ещё и проверяет поток в ffprobe.
 @main
 struct Probe {
     static func main() async {
-        let query = CommandLine.arguments.dropFirst().first ?? "матрица"
-        let baseURL = URL(string: "https://kinogo.ec")!
-        let extractor = KinogoExtractor()
+        let arguments = CommandLine.arguments.dropFirst()
+        let query = arguments.first ?? "матрица"
+        let configPath = arguments.dropFirst().first
+            ?? ProcessInfo.processInfo.environment["KINOTV_SOURCES"]
+            ?? "config/sources.json"
+
+        guard let config = SourcesConfig.file(configPath) else {
+            fail("конфиг не прочитан: \(configPath)")
+        }
+        guard let source = config.first(kind: "kinogo") else {
+            fail("в конфиге нет включённого источника kinogo: \(configPath)")
+        }
+        guard let baseURL = source.baseURL else {
+            fail("у источника \(source.id) пустой baseURLs")
+        }
+
         let started = Date()
+        let report = await RecipeCheck(config: source, baseURL: baseURL).run(query: query)
+        for step in report.steps {
+            print("\(mark(step.state)) \(step.name) — \(step.detail) (\(step.millis) ms)")
+        }
+        if let master = report.masterURL {
+            print("MASTER=\(master.absoluteString)")
+        }
+        print(String(format: "итого: %.0f ms", Date().timeIntervalSince(started) * 1000))
 
-        do {
-            let movies = try await extractor.search(query, baseURL: baseURL)
-            guard let movie = movies.first else {
-                print("FAIL: поиск ничего не нашёл для «\(query)»")
-                exit(2)
-            }
-            print("search: \(movies.count) результатов за \(elapsed(started))")
-            print("movie:  \(movie.title) — \(movie.pageURL.absoluteString)")
+        guard report.isOk else {
+            fail("упало шагов: \(report.failedSteps.map(\.id).joined(separator: ", "))", code: 3)
+        }
+        print("OK: цепочка проходит целиком")
+    }
 
-            let stream = try await extractor.resolve(pageURL: movie.pageURL, baseURL: baseURL)
-            print("headers: \(stream.headers)")
-            print("URL=\(stream.url.absoluteString)")
-            FileHandle.standardError.write(Data("RESOLVED за \(elapsed(started))\n".utf8))
-            exit(0)
-        } catch {
-            print("FAIL: \(error)")
-            exit(1)
+    private static func mark(_ state: RecipeStep.State) -> String {
+        switch state {
+        case .ok: return "✔"
+        case .failed: return "✘"
+        case .skipped: return "·"
         }
     }
 
-    static func elapsed(_ date: Date) -> String {
-        String(format: "%.0f ms", Date().timeIntervalSince(date) * 1000)
+    private static func fail(_ message: String, code: Int32 = 1) -> Never {
+        FileHandle.standardError.write(Data("FAIL: \(message)\n".utf8))
+        exit(code)
     }
 }

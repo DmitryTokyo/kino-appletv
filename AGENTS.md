@@ -35,6 +35,7 @@ Apple, Kinogo и правообладателями. Всё делается н�
 - `python3 tools/kinogo/verify.py 'матрица'` — проверка экстрактора без приставки.
 - `xcodebuild test -scheme KinotVTests -destination 'platform=macOS'` — тесты
   разбора и обфускации: офлайн, за секунды, без приставки и симулятора.
+- `tools/check-config.sh` — адресов сайтов нет в коде, конфиг валиден (шаг CI).
 - PR собирает GitHub Actions (`.github/workflows/build.yml`): tvOS Simulator, без подписи.
 
 Team ID — `DEVELOPMENT_TEAM` в `project.yml`, bundle id — `com.dmitrytokyo.kinotv`.
@@ -65,17 +66,18 @@ Team ID — `DEVELOPMENT_TEAM` в `project.yml`, bundle id — `com.dmitrytokyo.
 
 1. Без сервера: экстракторы живут в апке, цена — пересборка при поломке (см. риски).
 2. Архитектура: протокол `VideoSource` → `KinogoSource`, `DirectSource`. Плеер общий — `AVPlayerViewController`, HLS/mp4.
-3. Домены источников вращаются — базовые URL источника вынесены в изменяемые свойства, не константы.
+3. Домены источников вращаются — адреса, зеркала и хосты плеера лежат в локальном `config/sources.json` (в git его нет: `setup.sh` создаёт из `config/sources.example.json`), в коде ссылок нет (`tools/check-config.sh`). На приставке их правят в «Настройках», правки хранятся в `UserDefaults` поверх бандла.
 4. Токены ссылок короткоживущие — resolve перед каждым запуском, кеш ссылок не делаем.
+5. Поломка сайта локализуется диагностикой: `RecipeCheck` проходит цепочку по шагам в апке и в `tools/kinogo/verify.py`, разметка собрана в `KinogoRecipe`.
 
 ## Источники
 
-- **Kinogo** (kinogo.biz, kinogo.ec и клоны): страница → iframe плеера cinemar.cc → обфусцированный плейлист → API → `.m3u8`. Рецепт снят с живого сайта 27.11.2026 и закреплён в `KinogoExtractor`, цепочка и точки поломки — `docs/kinogo.md`.
+- **Kinogo** (клоны сайта, список доменов — `config/sources.json`): страница → iframe плеера → обфусцированный плейлист → API → `.m3u8`. Рецепт снят с живого сайта 27.11.2026 и закреплён в `KinogoExtractor` + `KinogoRecipe`, цепочка и точки поломки — `docs/kinogo.md`.
 
 ## Риски
 
 1. Бесплатный Apple ID: подпись живёт 7 дней. Просрочилась — `tools/deploy.sh`.
-2. Плеер cinemar.cc меняет обфускацию плейлиста и токен embed без предупреждения → правка `KinogoExtractor` и пересборка; что именно смотреть — `docs/kinogo.md`.
+2. Плеер меняет обфускацию плейлиста и токен embed без предупреждения → правка `KinogoRecipe` / `KinogoExtractor` и пересборка; что именно смотреть, покажет диагностика («Настройки» → «Проверить источник») и `docs/kinogo.md`.
 
 ## Ссылки
 

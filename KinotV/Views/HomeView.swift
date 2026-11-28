@@ -8,7 +8,9 @@ struct HomeView: View {
     /// Постер под фокусом: его полное название печатается над сеткой.
     @FocusState private var focusedID: String?
 
-    private let sources: [VideoSource] = [KinogoSource(), DirectSource()]
+    /// Источники приходят из `config/sources.json` (плюс правки в настройках).
+    @ObservedObject private var store = ConfigStore.shared
+    private var sources: [VideoSource] { SourceRegistry.make(store) }
 
     /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — ровно столько ширины даёт
     /// 1080p минус поля экрана и отступ сетки. Сетка, а не List: на телевизоре
@@ -21,9 +23,17 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                TextField("Фильм или прямая ссылка", text: $query)
-                    .onSubmit(runSearch)
-                    .frame(maxWidth: 700)
+                HStack(spacing: 24) {
+                    TextField("Фильм или прямая ссылка", text: $query)
+                        .onSubmit(runSearch)
+                        .frame(maxWidth: 700)
+
+                    NavigationLink {
+                        SettingsView()
+                    } label: {
+                        Label("Настройки", systemImage: "gearshape")
+                    }
+                }
 
                 if !status.isEmpty {
                     Text(status).foregroundStyle(.secondary)

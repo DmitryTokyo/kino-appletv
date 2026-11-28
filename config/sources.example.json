@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "kinogo",
+      "kind": "kinogo",
+      "name": "Kinogo",
+      "enabled": true,
+      "baseURLs": [],
+      "playerHosts": [],
+      "search": "/?do=search&subaction=search&story={query}",
+      "playlistAPI": "/api/playlist/load"
+    }
+  ]
+}

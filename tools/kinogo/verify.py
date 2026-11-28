@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Проверка рецепта Kinogo: swift-скрипт отдаёт ссылку, ffprobe подтверждает поток.
+"""Проверка цепочки Kinogo: swift-проба отдаёт мастер-плейлист, ffprobe подтверждает поток.
 
-Мастер-плейлист cinemap раскидывает варианты по разным CDN-хостам, и часть
-хостов с этой сети временами не отвечает. Поэтому мастер разбираем сами и
-проверяем варианты от лучшего к худшему с таймаутом на каждый.
+Адреса сайта и плеера берутся из config/sources.json (KINOTV_SOURCES, если задан).
+Мастер-плейлист раскидывает варианты по разным CDN-хостам, и часть хостов с этой
+сети временами не отвечает. Поэтому мастер разбираем сами и проверяем варианты
+от лучшего к худшему с таймаутом на каждый.
 """
 
 import json
@@ -18,11 +19,39 @@ import urllib.request
 ROOT = str(pathlib.Path(__file__).resolve().parents[2])
 PROBE = f"{ROOT}/.tmp/kinogo/probe"
 QUERY = sys.argv[1] if len(sys.argv) > 1 else "матрица"
+CONFIG_PATH = os.environ.get("KINOTV_SOURCES", f"{ROOT}/config/sources.json")
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
     "(KHTML, like Gecko) Version/17.4 Safari/605.1.15"
 )
-HEADERS = {"User-Agent": UA, "Referer": "https://cinemar.cc/"}
+
+
+def load_source():
+    """Первый включённый источник kinogo: его хосты нужны для Referer в ffprobe."""
+    try:
+        config = json.load(open(CONFIG_PATH, encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        sys.exit(
+            f"конфиг не прочитан ({CONFIG_PATH}): {error}\n"
+            "Локальный конфиг создаёт tools/setup.sh из config/sources.example.json."
+        )
+    source = next(
+        (
+            item
+            for item in config.get("sources", [])
+            if item.get("enabled", True) and item.get("kind") == "kinogo"
+        ),
+        None,
+    )
+    if not source:
+        sys.exit(f"в {CONFIG_PATH} нет включённого источника kinogo")
+    return source
+
+
+SOURCE = load_source()
+PLAYER_HOST = SOURCE["playerHosts"][0]
+REFERER = f"https://{PLAYER_HOST}/"
+HEADERS = {"User-Agent": UA, "Referer": REFERER}
 
 
 def build_probe():
@@ -36,7 +65,10 @@ def build_probe():
             f"{ROOT}/KinotV/Sources/HTTP.swift",
             f"{ROOT}/KinotV/Sources/VideoSource.swift",
             f"{ROOT}/KinotV/Sources/MovieInfo.swift",
+            f"{ROOT}/KinotV/Sources/SourcesConfig.swift",
+            f"{ROOT}/KinotV/Sources/KinogoRecipe.swift",
             f"{ROOT}/KinotV/Sources/KinogoExtractor.swift",
+            f"{ROOT}/KinotV/Sources/RecipeCheck.swift",
             f"{ROOT}/tools/kinogo/probe.swift",
         ],
         check=True,
@@ -45,9 +77,11 @@ def build_probe():
 
 def resolve_once():
     started = time.time()
-    out = subprocess.run([PROBE, QUERY], capture_output=True, text=True, timeout=120)
+    out = subprocess.run(
+        [PROBE, QUERY, CONFIG_PATH], capture_output=True, text=True, timeout=180
+    )
     print(out.stdout.strip())
-    url = next((line[4:] for line in out.stdout.splitlines() if line.startswith("URL=")), None)
+    url = next((line[7:] for line in out.stdout.splitlines() if line.startswith("MASTER=")), None)
     if out.returncode != 0 or not url:
         sys.exit(f"probe failed: {out.returncode} {out.stderr}")
     print(f"resolve: {time.time() - started:.1f}s")
@@ -80,7 +114,7 @@ def probe_variant(url, timeout=25):
         "-of",
         "json",
         "-headers",
-        f"Referer: https://cinemar.cc/\r\nUser-Agent: {UA}\r\n",
+        f"Referer: {REFERER}\r\nUser-Agent: {UA}\r\n",
         url,
     ]
     try:

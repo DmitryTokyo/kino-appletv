@@ -1,10 +1,10 @@
 import Foundation
 
-/// Экстрактор Kinogo: страница фильма → iframe плеера cinemar.cc → плейлист → m3u8.
+/// Экстрактор Kinogo: страница фильма → iframe плеера → плейлист → m3u8.
 ///
-/// Цепочка (проверено на живом kinogo.ec 2026-11-27):
+/// Цепочка (проверено на живом сайте 2026-11-27):
 ///
-/// 1. `data-src` iframe ведёт на `https://cinemar.cc/embed/<vid>/+<токен>`.
+/// 1. `data-src` iframe ведёт на `https://<player>/embed/<vid>/+<токен>`.
 ///    Токен в пути обязателен: без него embed отдаёт 404. Он одноразовый —
 ///    берём со свежей страницы фильма при каждом resolve.
 /// 2. Embed-страница содержит вызов `Cinemar({...,"file":"#2…"})`.
@@ -12,14 +12,14 @@ import Foundation
 ///    в куски с ротацией и цифрой-указателем в конце каждого куска.
 /// 3. После разрезания и декодирования получается JSON-плейлист озвучек
 ///    (у каждой свой `data`), сам поток в нём не лежит.
-/// 4. `POST https://cinemar.cc/api/playlist/load` с телом `"<data>"` отдаёт
+/// 4. `POST https://<player>/api/playlist/load` с телом `"<data>"` отдаёт
 ///    ссылку на мастер-плейлист HLS. Ссылка живёт недолго (`:2026112707` в
 ///    пути — час выдачи), поэтому resolve выполняется перед каждым запуском.
 ///
-/// Точки, которые ломаются при смене плеера, перечислены в `docs/kinogo.md`.
+/// Домены сайта и плеера приходят из `config/sources.json`, разметка — из
+/// `KinogoRecipe`. Точки поломки перечислены в `docs/kinogo.md`.
 struct KinogoExtractor {
-    /// Домен плеера. Если плеер переехал на другой домен — менять здесь.
-    var playerHost = "cinemar.cc"
+    let config: SourceConfig
 
     /// Сеть. В тестах подменяется заглушкой с записанными ответами.
     var client: any HTTPClient = HTTP()
@@ -27,42 +27,32 @@ struct KinogoExtractor {
     // MARK: - Шаг 1. Поиск
 
     func search(_ query: String, baseURL: URL) async throws -> [Movie] {
-        var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "do", value: "search"),
-            URLQueryItem(name: "subaction", value: "search"),
-            URLQueryItem(name: "story", value: query),
-        ]
-        guard let url = components.url else { throw KinogoError.malformedURL }
+        guard let url = config.searchURL(base: baseURL, query: query) else {
+            throw KinogoError.malformedURL
+        }
         let html = try await client.string(url)
-        return Self.parseSearch(html, base: baseURL)
+        return Self.parseSearch(html, base: baseURL, name: config.name)
     }
 
     /// Результат поиска — блоки `<div id="…" class="shortstory">`.
-    static func parseSearch(_ html: String, base: URL) -> [Movie] {
-        let blocks = html.components(separatedBy: #"class="shortstory""#)
+    static func parseSearch(_ html: String, base: URL, name: String = "Kinogo") -> [Movie] {
+        let blocks = html.components(separatedBy: KinogoRecipe.searchBlock)
         var seen = Set<String>()
         var movies: [Movie] = []
 
         for block in blocks {
             // Заголовок — единственный <h2> внутри ссылки на фильм; постер ленивый (data-src).
-            guard let href = HTTP.firstMatch(
-                in: block,
-                pattern: #"<a href="(https?://[^"]+)">\s*<h2>(.*?)</h2>"#,
-                group: 1
-            ), let title = HTTP.firstMatch(
-                in: block,
-                pattern: #"<a href="https?://[^"]+">\s*<h2>(.*?)</h2>"#,
-                group: 1
-            ), let pageURL = URL(string: href),
+            guard let href = HTTP.firstMatch(in: block, pattern: KinogoRecipe.searchLink, group: 1),
+                  let title = HTTP.firstMatch(in: block, pattern: KinogoRecipe.searchTitle, group: 1),
+                  let pageURL = URL(string: href),
                   pageURL.host == base.host,
                   !seen.contains(href) else { continue }
 
             seen.insert(href)
-            let poster = HTTP.firstMatch(in: block, pattern: #"<img data-src="([^"]+)""#, group: 1)
+            let poster = HTTP.firstMatch(in: block, pattern: KinogoRecipe.poster, group: 1)
             movies.append(Movie(
                 id: href,
-                sourceName: "Kinogo",
+                sourceName: name,
                 title: Self.decodeHTMLEntities(title),
                 pageURL: pageURL,
                 posterURL: poster.flatMap { URL(string: $0, relativeTo: base)?.absoluteURL },
@@ -75,12 +65,10 @@ struct KinogoExtractor {
     /// Страны из карточки выдачи: `<b>Страна:</b><a …>США</a>, <a …>Австралия</a>`.
     /// Список бывает пустым — тогда подпись остаётся без страны, но не ломается.
     static func countries(in block: String) -> [String] {
-        guard let span = HTTP.firstMatch(
-            in: block,
-            pattern: #"(?s)<b>Страна:</b>(.*?)</span>"#,
-            group: 1
-        ) else { return [] }
-        return matches(in: span, pattern: #"<a [^>]*>([^<]+)</a>"#)
+        guard let span = HTTP.firstMatch(in: block, pattern: KinogoRecipe.countryBlock, group: 1) else {
+            return []
+        }
+        return matches(in: span, pattern: KinogoRecipe.countryLink)
             .map { decodeHTMLEntities($0).trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
     }
@@ -100,12 +88,12 @@ struct KinogoExtractor {
     }
 
     static func parseInfo(_ html: String, base: URL) throws -> MovieInfo {
-        let schemas = matches(in: html, pattern: #"(?s)<script type="application/ld\+json">(.*?)</script>"#)
+        let schemas = matches(in: html, pattern: KinogoRecipe.jsonLD)
             .compactMap { $0.data(using: .utf8) }
             .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
         guard let schema = schemas.first(where: { schema in
             let type = schema["@type"] as? String
-            return type == "Movie" || type == "TVSeries"
+            return KinogoRecipe.jsonTypes.contains(type ?? "")
         }) else {
             throw KinogoError.infoNotFound
         }
@@ -113,7 +101,7 @@ struct KinogoExtractor {
         let rawTitle = schema["name"] as? String ?? ""
         let year = (schema["dateCreated"] as? String)
             .flatMap { Int($0.prefix(4)) }
-            ?? Int(HTTP.firstMatch(in: rawTitle, pattern: #"\((\d{4})\)"#, group: 1) ?? "")
+            ?? Int(HTTP.firstMatch(in: rawTitle, pattern: KinogoRecipe.yearInTitle, group: 1) ?? "")
         let poster = (schema["image"] as? String)
             .flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
 
@@ -135,21 +123,21 @@ struct KinogoExtractor {
 
         info.description = Self.plainText(
             schema["description"] as? String
-                ?? HTTP.firstMatch(in: html, pattern: #"description__block"><div>(.*?)</div>"#, group: 1)
+                ?? HTTP.firstMatch(in: html, pattern: KinogoRecipe.descriptionBlock, group: 1)
                 ?? ""
         )
 
         // КП и ИМДб стоят рядом с постером, в JSON-LD их нет.
-        info.kpRating = HTTP.firstMatch(in: html, pattern: #"class="rate kp">КП:\s*([\d.,]+)"#, group: 1)
-        info.imdbRating = HTTP.firstMatch(in: html, pattern: #"class="rate imdb">ИМДб:\s*([\d.,]+)"#, group: 1)
+        info.kpRating = HTTP.firstMatch(in: html, pattern: KinogoRecipe.kpRating, group: 1)
+        info.imdbRating = HTTP.firstMatch(in: html, pattern: KinogoRecipe.imdbRating, group: 1)
         return info
     }
 
     /// `PT1H45M` → «1 ч 45 мин». Секунды не показываем.
     static func humanDuration(_ iso: String?) -> String? {
-        guard let iso, iso.hasPrefix("PT") else { return nil }
-        let hours = Int(matches(in: iso, pattern: #"(\d+)H"#).first ?? "")
-        let minutes = Int(matches(in: iso, pattern: #"(\d+)M"#).first ?? "")
+        guard let iso, iso.hasPrefix(KinogoRecipe.durationPrefix) else { return nil }
+        let hours = Int(matches(in: iso, pattern: KinogoRecipe.durationHours).first ?? "")
+        let minutes = Int(matches(in: iso, pattern: KinogoRecipe.durationMinutes).first ?? "")
         switch (hours, minutes) {
         case let (h?, m?): return "\(h) ч \(m) мин"
         case let (h?, nil): return "\(h) ч"
@@ -178,25 +166,32 @@ struct KinogoExtractor {
     // MARK: - Шаг 2. Страница фильма → iframe плеера
 
     /// Плееры на странице лежат в `data-src` (ленивая загрузка), а не в `src`:
-    /// `<iframe data-src="https://cinemar.cc/embed/…">` и запасные
-    /// `<li data-provider="N" data-src="…">`. Берём iframe на домене плеера,
-    /// иначе — первый не-youtube (трейлер идёт первым в разметке).
-    static func playerIframe(in html: String, playerHost: String) -> URL? {
-        let urls = matches(in: html, pattern: #"data-src="(https?://[^"]+)""#)
+    /// `<iframe data-src="https://<player>/embed/…">` и запасные
+    /// `<li data-provider="N" data-src="…">`. Берём iframe на известном домене
+    /// плеера, иначе — первый не-трейлер.
+    static func playerIframe(in html: String, playerHosts: [String]) -> URL? {
+        let urls = matches(in: html, pattern: KinogoRecipe.lazySource)
             .compactMap(URL.init(string:))
-        if let player = urls.first(where: { $0.host?.hasSuffix(playerHost) == true }) {
+        if let player = urls.first(where: { url in
+            guard let host = url.host else { return false }
+            return playerHosts.contains { host == $0 || host.hasSuffix(".\($0)") }
+        }) {
             return player
         }
-        return urls.first { $0.host?.contains("youtube") != true }
+        return urls.first { $0.host?.contains(KinogoRecipe.trailerHost) != true }
+    }
+
+    /// Один хост: короткая форма для тестов и для вызова без конфига.
+    static func playerIframe(in html: String, playerHost: String) -> URL? {
+        playerIframe(in: html, playerHosts: [playerHost])
     }
 
     // MARK: - Шаг 3. Плейлист из embed-страницы
 
     func resolve(pageURL: URL, baseURL: URL) async throws -> ResolvedStream {
-        let pageHTTP = client.with(headers: ["Referer": baseURL.absoluteString])
-        let pageHTML = try await pageHTTP.string(pageURL)
+        let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
 
-        guard let playerURL = Self.playerIframe(in: pageHTML, playerHost: playerHost) else {
+        guard let playerURL = Self.playerIframe(in: pageHTML, playerHosts: config.playerHosts) else {
             throw KinogoError.playerIframeNotFound
         }
 
@@ -213,24 +208,30 @@ struct KinogoExtractor {
         guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
 
         // CDN отдаёт поток и без Referer, но с ним ведёт себя стабильнее.
-        let origin = "https://\(playerURL.host ?? playerHost)/"
+        let origin = "https://\(playerURL.host ?? config.playerHosts.first ?? "")/"
         return ResolvedStream(
             url: streamURL,
             headers: ["Referer": origin, "User-Agent": HTTP.defaultUserAgent]
         )
     }
 
+    /// HTML страницы фильма: нужен и resolve, и диагностике (`info.parse`).
+    func resolvePageHTML(pageURL: URL, baseURL: URL) async throws -> String {
+        let pageHTTP = client.with(headers: ["Referer": baseURL.absoluteString])
+        return try await pageHTTP.string(pageURL)
+    }
+
     /// POST /api/playlist/load, тело — JSON-строка с `data` озвучки.
     func loadStream(_ track: KinogoTrack, playerURL: URL) async throws -> KinogoStream {
-        guard let origin = URL(string: "https://\(playerURL.host ?? playerHost)"),
+        guard let origin = URL(string: "https://\(playerURL.host ?? config.playerHosts.first ?? "")"),
               let trackData = track.data else {
             throw KinogoError.playlistEmpty
         }
-        var request = URLRequest(url: origin.appendingPathComponent("api/playlist/load"))
+        var request = URLRequest(url: origin.appendingPathComponent(config.playlistAPIPath))
         request.timeoutInterval = 20
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("https://\(playerURL.host ?? playerHost)/", forHTTPHeaderField: "Origin")
+        request.setValue("https://\(playerURL.host ?? config.playerHosts.first ?? "")/", forHTTPHeaderField: "Origin")
         request.setValue(playerURL.absoluteString, forHTTPHeaderField: "Referer")
         request.setValue(HTTP.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         // Сервер ждёт именно JSON-строку, а не объект: JSON.stringify(currentItem.data).
@@ -249,15 +250,9 @@ struct KinogoExtractor {
 
     // MARK: - Обфускация плейлиста
 
-    /// Размер куска, после которого применяется ротация (`self._ml` в плеере).
-    static let chunkLimit = 32
-
-    /// Маркер обфусцированного плейлиста в поле `file` (`load()` проверяет `#2`).
-    static let blobPrefix = "#2"
-
     /// Блоб плейлиста из embed-страницы: `"file":"#2…"`.
     static func playlistBlob(in html: String) -> String? {
-        HTTP.firstMatch(in: html, pattern: #""file":"(#2[^"]+)""#, group: 1)
+        HTTP.firstMatch(in: html, pattern: KinogoRecipe.playerBlob, group: 1)
     }
 
     /// `file` → JSON-плейлист озвучек.
@@ -268,8 +263,9 @@ struct KinogoExtractor {
     /// а перед ними лежат `e` символов-заглушек. Куски склеиваются, а результат
     /// декодируется как base64 → `escape()` → `decodeURIComponent()` → JSON.
     static func decodePlaylist(_ blob: String) throws -> [KinogoTrack] {
-        guard blob.hasPrefix(blobPrefix) else { throw KinogoError.playlistNotFound }
-        let body = blob.dropFirst(blobPrefix.count)
+        let prefix = KinogoRecipe.blobPrefix
+        guard blob.hasPrefix(prefix) else { throw KinogoError.playlistNotFound }
+        let body = blob.dropFirst(prefix.count)
         guard body.count > 2, let separatorCode = Int(body.prefix(2)),
               let separator = UnicodeScalar(UInt32(separatorCode)) else {
             throw KinogoError.playlistNotFound
@@ -308,7 +304,7 @@ struct KinogoExtractor {
     /// Результат — `B` + `A`: середина куска плюс первые `e` символов.
     static func detokenize(_ payload: String, separator: Character) -> String {
         payload.split(separator: separator, omittingEmptySubsequences: false).map { part -> String in
-            guard part.count > chunkLimit, let pointer = part.last?.wholeNumberValue else {
+            guard part.count > KinogoRecipe.chunkLimit, let pointer = part.last?.wholeNumberValue else {
                 return String(part)
             }
             let body = part.dropLast() // без цифры-указателя
