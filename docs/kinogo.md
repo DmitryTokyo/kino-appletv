@@ -1,5 +1,7 @@
 # Kinogo: как достаётся поток
 
+> Эксперимент, не для продажи; всё на свой страх и риск — см. `README.md`.
+
 Проверено на живом сайте 2026-11-27. Код — `KinotV/Sources/KinogoExtractor.swift`,
 обёртка под протокол — `KinotV/Sources/KinogoSource.swift`.
 
