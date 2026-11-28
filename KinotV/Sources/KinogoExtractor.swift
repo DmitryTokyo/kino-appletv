@@ -188,7 +188,14 @@ struct KinogoExtractor {
 
     // MARK: - Шаг 3. Плейлист из embed-страницы
 
-    func resolve(pageURL: URL, baseURL: URL) async throws -> ResolvedStream {
+    /// Что даёт embed-страница: адрес плеера (токен в пути) и развёрнутый
+    /// список озвучек. Общее для выбора озвучки и для resolve.
+    struct Playlist {
+        let playerURL: URL
+        let tracks: [KinogoTrack]
+    }
+
+    func playlist(pageURL: URL, baseURL: URL) async throws -> Playlist {
         let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
 
         guard let playerURL = Self.playerIframe(in: pageHTML, playerHosts: config.playerHosts) else {
@@ -201,18 +208,43 @@ struct KinogoExtractor {
         guard let blob = Self.playlistBlob(in: embedHTML) else {
             throw KinogoError.playlistNotFound
         }
-        let tracks = try Self.decodePlaylist(blob)
-        guard let track = tracks.first else { throw KinogoError.playlistEmpty }
+        return Playlist(playerURL: playerURL, tracks: Self.flatten(try Self.decodePlaylist(blob)))
+    }
 
-        let stream = try await loadStream(track, playerURL: playerURL)
+    /// Озвучки фильма: то, из чего выбирает человек на странице.
+    /// Заголовки чистим от разметки — у части озвучек в `title` лежит флаг
+    /// страны (`<img src="/flags/us.png" alt=""> English (Original)`).
+    func tracks(pageURL: URL, baseURL: URL) async throws -> [Track] {
+        let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
+        return Self.selectable(playlist.tracks).map {
+            Track(id: $0.id, title: Self.plainText($0.track.title))
+        }
+    }
+
+    /// `trackID` — id озвучки из `tracks()`. `nil` или неизвестный id —
+    /// первая озвучка: плейлист мог обновиться между показом списка и запуском.
+    func resolve(pageURL: URL, baseURL: URL, trackID: String? = nil) async throws -> ResolvedStream {
+        let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
+        let options = Self.selectable(playlist.tracks)
+        guard let picked = options.first(where: { $0.id == trackID }) ?? options.first else {
+            throw KinogoError.playlistEmpty
+        }
+
+        let stream = try await loadStream(picked.track, playerURL: playlist.playerURL)
         guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
 
         // CDN отдаёт поток и без Referer, но с ним ведёт себя стабильнее.
-        let origin = "https://\(playerURL.host ?? config.playerHosts.first ?? "")/"
+        let origin = "https://\(playlist.playerURL.host ?? config.playerHosts.first ?? "")/"
         return ResolvedStream(
             url: streamURL,
             headers: ["Referer": origin, "User-Agent": HTTP.defaultUserAgent]
         )
+    }
+
+    /// Плоский список озвучек с устойчивым id: id плеера, а если его нет —
+    /// позиция. Тот же id видят `Track` и `resolve`.
+    static func selectable(_ leaves: [KinogoTrack]) -> [(id: String, track: KinogoTrack)] {
+        leaves.enumerated().map { (id: $0.element.id ?? "index-\($0.offset)", track: $0.element) }
     }
 
     /// HTML страницы фильма: нужен и resolve, и диагностике (`info.parse`).

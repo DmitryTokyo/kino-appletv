@@ -13,6 +13,13 @@ struct Movie: Identifiable, Hashable {
     var countries: [String] = []
 }
 
+/// Что человек выбирает перед просмотром: озвучка, а у сериалов — серия.
+/// `id` приходит от источника и уходит обратно в `resolve` без разбора.
+struct Track: Identifiable, Hashable {
+    let id: String
+    let title: String
+}
+
 struct ResolvedStream {
     /// m3u8 или mp4 — то, что играет AVPlayer.
     let url: URL
@@ -25,7 +32,10 @@ struct ResolvedStream {
 protocol VideoSource {
     var name: String { get }
     func search(_ query: String) async throws -> [Movie]
-    func resolve(_ movie: Movie) async throws -> ResolvedStream
+    /// Озвучки фильма. Пусто — у источника нет выбора (прямая ссылка).
+    func tracks(_ movie: Movie) async throws -> [Track]
+    /// Поток выбранной озвучки; `nil` — первая из плейлиста.
+    func resolve(_ movie: Movie, track: Track?) async throws -> ResolvedStream
     /// Карточка фильма для внутренней страницы. Источники без неё (прямая
     /// ссылка) возвращают nil — страница тогда показывает только название.
     func info(_ movie: Movie) async throws -> MovieInfo?
@@ -33,4 +43,8 @@ protocol VideoSource {
 
 extension VideoSource {
     func info(_ movie: Movie) async throws -> MovieInfo? { nil }
+    func tracks(_ movie: Movie) async throws -> [Track] { [] }
+    func resolve(_ movie: Movie) async throws -> ResolvedStream {
+        try await resolve(movie, track: nil)
+    }
 }

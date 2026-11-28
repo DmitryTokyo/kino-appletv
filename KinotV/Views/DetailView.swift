@@ -10,6 +10,8 @@ struct DetailView: View {
     let source: VideoSource?
 
     @State private var info: MovieInfo?
+    @State private var tracks: [Track] = []
+    @State private var selectedTrack: Track?
     @State private var status = ""
     @State private var stream: ResolvedStream?
 
@@ -91,6 +93,45 @@ struct DetailView: View {
                                 .padding(.top, 24)
                         }
 
+                        if tracks.count > 1 {
+                            VStack(alignment: .leading, spacing: 14) {
+                                Text("Озвучка")
+                                    .font(.system(size: 22))
+                                    .foregroundStyle(.white.opacity(0.45))
+
+                                // Сетка, а не ряд: у фильма бывает 10+ озвучек,
+                                // а горизонтальный скролл внутри вертикального
+                                // на tvOS путает фокус.
+                                LazyVGrid(
+                                    columns: [
+                                        GridItem(.adaptive(minimum: 300, maximum: 340), spacing: 14),
+                                    ],
+                                    alignment: .leading,
+                                    spacing: 14
+                                ) {
+                                    ForEach(tracks) { track in
+                                        Button {
+                                            selectedTrack = track
+                                        } label: {
+                                            HStack(spacing: 8) {
+                                                if track == selectedTrack {
+                                                    Image(systemName: "checkmark")
+                                                }
+                                                Text(track.title)
+                                                    .font(.system(size: 24))
+                                                    .lineLimit(2)
+                                                    .multilineTextAlignment(.leading)
+                                                    .fixedSize(horizontal: false, vertical: true)
+                                            }
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: 980, alignment: .leading)
+                            .padding(.top, 26)
+                        }
+
                         HStack(spacing: 24) {
                             Button(action: play) {
                                 Label("Смотреть", systemImage: "play.fill")
@@ -164,12 +205,20 @@ struct DetailView: View {
 
     private func load() async {
         guard let source else { return }
+        // Карточка и озвучки — параллельно: это два независимых похода на сайт.
+        async let infoRequest = source.info(movie)
+        async let tracksRequest = source.tracks(movie)
+
         do {
-            info = try await source.info(movie)
+            info = try await infoRequest
             if info == nil { status = "Описание недоступно" }
         } catch {
             status = "Описание не загрузилось"
         }
+
+        // Озвучки необязательны: без них страница работает, просто без выбора.
+        tracks = (try? await tracksRequest) ?? []
+        selectedTrack = tracks.first
     }
 
     private func play() {
@@ -177,7 +226,7 @@ struct DetailView: View {
         Task {
             status = "Готовлю поток…"
             do {
-                stream = try await source.resolve(movie)
+                stream = try await source.resolve(movie, track: selectedTrack)
                 status = ""
             } catch {
                 status = "Поток не нашёлся: \(error)"
