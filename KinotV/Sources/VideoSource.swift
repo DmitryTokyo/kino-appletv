@@ -23,6 +23,13 @@ protocol VideoSource {
     var name: String { get }
     func search(_ query: String) async throws -> [Movie]
     func resolve(_ movie: Movie) async throws -> ResolvedStream
+    /// Карточка фильма для внутренней страницы. Источники без неё (прямая
+    /// ссылка) возвращают nil — страница тогда показывает только название.
+    func info(_ movie: Movie) async throws -> MovieInfo?
+}
+
+extension VideoSource {
+    func info(_ movie: Movie) async throws -> MovieInfo? { nil }
 }
 
 enum SourceError: Error {

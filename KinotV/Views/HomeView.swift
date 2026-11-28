@@ -3,7 +3,7 @@ import SwiftUI
 struct HomeView: View {
     @State private var query = ""
     @State private var results: [Movie] = []
-    @State private var stream: ResolvedStream?
+    @State private var details: Movie?
     @State private var status = ""
     /// Постер под фокусом: его полное название печатается над сеткой.
     @FocusState private var focusedID: String?
@@ -38,7 +38,7 @@ struct HomeView: View {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
                         ForEach(results) { movie in
                             PosterButton(movie: movie, isFocused: focusedID == movie.id) {
-                                play(movie)
+                                details = movie
                             }
                             .focused($focusedID, equals: movie.id)
                         }
@@ -49,13 +49,11 @@ struct HomeView: View {
                 .focusSection()
             }
             .navigationTitle("KinotV")
-            .navigationDestination(isPresented: Binding(
-                get: { stream != nil },
-                set: { if !$0 { stream = nil } }
-            )) {
-                if let stream {
-                    PlayerView(stream: stream)
-                }
+            .navigationDestination(item: $details) { movie in
+                DetailView(
+                    movie: movie,
+                    source: sources.first { $0.name == movie.sourceName }
+                )
             }
         }
     }
@@ -74,15 +72,6 @@ struct HomeView: View {
                 results += found ?? []
             }
             status = results.isEmpty ? "Ничего не нашлось" : ""
-        }
-    }
-
-    private func play(_ movie: Movie) {
-        Task {
-            status = "Готовлю поток…"
-            defer { status = "" }
-            guard let source = sources.first(where: { $0.name == movie.sourceName }) else { return }
-            stream = try? await source.resolve(movie)
         }
     }
 }

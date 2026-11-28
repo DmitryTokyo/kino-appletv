@@ -70,6 +70,101 @@ struct KinogoExtractor {
         return movies
     }
 
+    // MARK: - Шаг 1.5. Карточка фильма
+
+    /// Внутренняя страница: метаданные и описание.
+    ///
+    /// Берём из JSON-LD (`<script type="application/ld+json">`, schema.org Movie):
+    /// там лежат название, оригинальное название, год, жанры, страна, актёры,
+    /// режиссёр, длительность и полноразмерный постер. Разметка сама по себе
+    /// стабильнее вёрстки — при редизайне страницы ломается реже.
+    /// Оценки КП/ИМДб и запасное описание — регуляркой из HTML.
+    func info(pageURL: URL, baseURL: URL) async throws -> MovieInfo {
+        let pageHTTP = HTTP(headers: ["Referer": baseURL.absoluteString])
+        return try Self.parseInfo(try await pageHTTP.string(pageURL), base: baseURL)
+    }
+
+    static func parseInfo(_ html: String, base: URL) throws -> MovieInfo {
+        let schemas = matches(in: html, pattern: #"(?s)<script type="application/ld\+json">(.*?)</script>"#)
+            .compactMap { $0.data(using: .utf8) }
+            .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        guard let schema = schemas.first(where: { schema in
+            let type = schema["@type"] as? String
+            return type == "Movie" || type == "TVSeries"
+        }) else {
+            throw KinogoError.infoNotFound
+        }
+
+        let rawTitle = schema["name"] as? String ?? ""
+        let year = (schema["dateCreated"] as? String)
+            .flatMap { Int($0.prefix(4)) }
+            ?? Int(HTTP.firstMatch(in: rawTitle, pattern: #"\((\d{4})\)"#, group: 1) ?? "")
+        let poster = (schema["image"] as? String)
+            .flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+
+        var info = MovieInfo(title: strippingYear(rawTitle), year: year)
+        info.originalTitle = (schema["alternateName"] as? String).flatMap {
+            $0 == rawTitle || $0.isEmpty ? nil : $0
+        }
+        info.posterURL = poster
+        info.genres = schema["genre"] as? [String] ?? []
+        info.countries = names(in: schema["countryOfOrigin"])
+        info.cast = names(in: schema["actor"])
+        info.director = names(in: schema["director"]).first
+        info.duration = humanDuration(schema["duration"] as? String)
+
+        if let rating = schema["aggregateRating"] as? [String: Any] {
+            info.siteRating = number(rating["ratingValue"])
+            info.votes = number(rating["ratingCount"]).map(Int.init)
+        }
+
+        info.description = Self.plainText(
+            schema["description"] as? String
+                ?? HTTP.firstMatch(in: html, pattern: #"description__block"><div>(.*?)</div>"#, group: 1)
+                ?? ""
+        )
+
+        // КП и ИМДб стоят рядом с постером, в JSON-LD их нет.
+        info.kpRating = HTTP.firstMatch(in: html, pattern: #"class="rate kp">КП:\s*([\d.,]+)"#, group: 1)
+        info.imdbRating = HTTP.firstMatch(in: html, pattern: #"class="rate imdb">ИМДб:\s*([\d.,]+)"#, group: 1)
+        return info
+    }
+
+    static func titleWithoutYear(_ title: String) -> String {
+        title.replacingOccurrences(of: #"\s*\(\d{4}\)\s*$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    /// `PT1H45M` → «1 ч 45 мин». Секунды не показываем.
+    static func humanDuration(_ iso: String?) -> String? {
+        guard let iso, iso.hasPrefix("PT") else { return nil }
+        let hours = Int(matches(in: iso, pattern: #"(\d+)H"#).first ?? "")
+        let minutes = Int(matches(in: iso, pattern: #"(\d+)M"#).first ?? "")
+        switch (hours, minutes) {
+        case let (h?, m?): return "\(h) ч \(m) мин"
+        case let (h?, nil): return "\(h) ч"
+        case let (nil, m?): return "\(m) мин"
+        default: return nil
+        }
+    }
+
+    static func names(in value: Any?) -> [String] {
+        (value as? [[String: Any]])?.compactMap { $0["name"] as? String } ?? []
+    }
+
+    static func number(_ value: Any?) -> Double? {
+        if let text = value as? String { return Double(text.replacingOccurrences(of: ",", with: ".")) }
+        return (value as? NSNumber)?.doubleValue
+    }
+
+    /// Текст без тегов и лишних пробелов.
+    static func plainText(_ html: String) -> String {
+        let stripped = html.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+        return decodeHTMLEntities(stripped)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: - Шаг 2. Страница фильма → iframe плеера
 
     /// Плееры на странице лежат в `data-src` (ленивая загрузка), а не в `src`:
@@ -289,4 +384,5 @@ enum KinogoError: Error {
     case playlistEmpty
     case playlistDecodeFailed
     case apiFailed(Int)
+    case infoNotFound
 }

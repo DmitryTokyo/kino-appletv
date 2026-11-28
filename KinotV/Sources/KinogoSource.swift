@@ -20,4 +20,8 @@ final class KinogoSource: VideoSource {
     func resolve(_ movie: Movie) async throws -> ResolvedStream {
         try await extractor.resolve(pageURL: movie.pageURL, baseURL: baseURL)
     }
+
+    func info(_ movie: Movie) async throws -> MovieInfo? {
+        try await extractor.info(pageURL: movie.pageURL, baseURL: baseURL)
+    }
 }
