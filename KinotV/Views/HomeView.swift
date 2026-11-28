@@ -10,6 +10,8 @@ struct HomeView: View {
 
     /// Источники приходят из `config/sources.json` (плюс правки в настройках).
     @ObservedObject private var store = ConfigStore.shared
+    /// Отметки «просмотрено» — те же, что ставит страница фильма.
+    @ObservedObject private var watched = WatchedStore.shared
     private var sources: [VideoSource] { SourceRegistry.make(store) }
 
     /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — ровно столько ширины даёт
@@ -27,6 +29,12 @@ struct HomeView: View {
                     TextField("Фильм или прямая ссылка", text: $query)
                         .onSubmit(runSearch)
                         .frame(maxWidth: 700)
+
+                    NavigationLink {
+                        WatchedView()
+                    } label: {
+                        Label("Просмотрено", systemImage: "checkmark.circle")
+                    }
 
                     NavigationLink {
                         SettingsView()
@@ -48,7 +56,11 @@ struct HomeView: View {
                 ScrollView {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
                         ForEach(results) { movie in
-                            PosterButton(movie: movie, isFocused: focusedID == movie.id) {
+                            PosterButton(
+                                movie: movie,
+                                isFocused: focusedID == movie.id,
+                                isWatched: watched.isWatched(movie)
+                            ) {
                                 details = movie
                             }
                             .focused($focusedID, equals: movie.id)
@@ -97,12 +109,14 @@ struct HomeView: View {
 
 /// Постер 260×390 и название под ним: 2 строки, дальше «…».
 /// Полное название показывает HomeView в строке над сеткой.
-private struct PosterButton: View {
+struct PosterButton: View {
     static let width: CGFloat = 260
     static let posterHeight: CGFloat = 390
 
     let movie: Movie
     let isFocused: Bool
+    /// Галочка в углу постера: фильм уже отмечен просмотренным.
+    var isWatched: Bool = false
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -124,6 +138,15 @@ private struct PosterButton: View {
             VStack(alignment: .leading, spacing: 10) {
                 PosterImage(url: movie.posterURL)
                     .frame(width: Self.width, height: Self.posterHeight)
+                    .overlay(alignment: .topTrailing) {
+                        if isWatched {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 30))
+                                .symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .green)
+                                .padding(12)
+                        }
+                    }
                     .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 Text(movie.title)
