@@ -129,7 +129,10 @@ struct DetailView: View {
                                     }
                                     .padding(.horizontal, 24)
                                     .padding(.vertical, 12)
-                                    .background(.white.opacity(0.12), in: Capsule())
+                                    // Контур, а не заливка: белая заливка — только
+                                    // у «Смотреть», иначе два одинаковых акцента.
+                                    .background(.white.opacity(0.05), in: Capsule())
+                                    .overlay(Capsule().strokeBorder(.white.opacity(0.32), lineWidth: 1.5))
                                 }
                                 .accessibilityLabel("Озвучка")
                             }
