@@ -10,6 +10,8 @@ struct HomeView: View {
 
     /// Источники приходят из `config/sources.json` (плюс правки в настройках).
     @ObservedObject private var store = ConfigStore.shared
+    /// Отметки «просмотрено» — те же, что ставит страница фильма.
+    @ObservedObject private var watched = WatchedStore.shared
     private var sources: [VideoSource] { SourceRegistry.make(store) }
 
     /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — ровно столько ширины даёт
@@ -27,6 +29,12 @@ struct HomeView: View {
                     TextField("Фильм или прямая ссылка", text: $query)
                         .onSubmit(runSearch)
                         .frame(maxWidth: 700)
+
+                    NavigationLink {
+                        WatchedView()
+                    } label: {
+                        Label("Просмотрено", systemImage: "checkmark.circle")
+                    }
 
                     NavigationLink {
                         SettingsView()
@@ -48,7 +56,11 @@ struct HomeView: View {
                 ScrollView {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
                         ForEach(results) { movie in
-                            PosterButton(movie: movie, isFocused: focusedID == movie.id) {
+                            PosterButton(
+                                movie: movie,
+                                isFocused: focusedID == movie.id,
+                                status: watched.status(of: movie)
+                            ) {
                                 details = movie
                             }
                             .focused($focusedID, equals: movie.id)
@@ -97,12 +109,14 @@ struct HomeView: View {
 
 /// Постер 260×390 и название под ним: 2 строки, дальше «…».
 /// Полное название показывает HomeView в строке над сеткой.
-private struct PosterButton: View {
+struct PosterButton: View {
     static let width: CGFloat = 260
     static let posterHeight: CGFloat = 390
 
     let movie: Movie
     let isFocused: Bool
+    /// Значок рядом с названием: просмотрено, начато или ничего.
+    var status: WatchStatus = .unstarted
     let action: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
@@ -126,12 +140,21 @@ private struct PosterButton: View {
                     .frame(width: Self.width, height: Self.posterHeight)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
 
-                Text(movie.title)
-                    .font(.system(size: 24))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                    .foregroundStyle(titleColor)
-                    .frame(width: Self.width, alignment: .leading)
+                // Значок стоит перед названием, в начале строки — так его видно,
+                // не отрывая глаз от текста, и он не закрывает постер.
+                HStack(alignment: .top, spacing: 10) {
+                    if status != .unstarted {
+                        WatchBadge(status: status)
+                            .padding(.top, 4)
+                    }
+                    Text(movie.title)
+                        .font(.system(size: 24))
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .foregroundStyle(titleColor)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(width: Self.width, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.04 : 1, anchor: .center)
             .shadow(color: .black.opacity(0.7), radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)

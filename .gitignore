@@ -11,6 +11,10 @@ __pycache__/
 # config/sources.example.json (tools/setup.sh) или правится в «Настройках».
 config/sources.json
 
+# Токен синхронизации списка в приватный Gist. Лежит рядом с sources.json,
+# в бандл попадает копией на сборке, в git не попадает никогда.
+config/sync.json
+
 # Личная иконка и PNG ассетов: генерируются tools/icon/make.sh
 tools/icon/personal.*
 KinotV/Assets.xcassets/App Icon & Top Shelf Image.brandassets/**/*.png

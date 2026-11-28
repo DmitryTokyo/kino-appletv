@@ -24,6 +24,14 @@ targets:
               cp "$src" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/sources.json"
           fi
         basedOnDependencyAnalysis: false
+      - name: Токен синхронизации
+        script: |
+          set -euo pipefail
+          src="$SRCROOT/config/sync.json"
+          if [ -f "$src" ]; then
+              cp "$src" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/sync.json"
+          fi
+        basedOnDependencyAnalysis: false
     info:
       path: KinotV/Info.plist
       properties:
@@ -52,6 +60,9 @@ targets:
       - KinotV/Sources/HTTP.swift
       - KinotV/Sources/VideoSource.swift
       - KinotV/Sources/MovieInfo.swift
+      - KinotV/Sources/WatchedList.swift
+      - KinotV/Sources/SyncConfig.swift
+      - KinotV/Sources/GistWatch.swift
       - KinotV/Sources/SourcesConfig.swift
       - KinotV/Sources/KinogoRecipe.swift
       - KinotV/Sources/KinogoExtractor.swift
