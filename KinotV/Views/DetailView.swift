@@ -94,39 +94,42 @@ struct DetailView: View {
                         }
 
                         if tracks.count > 1 {
-                            VStack(alignment: .leading, spacing: 14) {
+                            // Озвучек бывает 10+, и каждая отдельной кнопкой
+                            // раздувала страницу. Меню: одна плашка с выбранной,
+                            // остальные открываются списком по нажатию.
+                            HStack(spacing: 18) {
                                 Text("Озвучка")
                                     .font(.system(size: 22))
                                     .foregroundStyle(.white.opacity(0.45))
 
-                                // Сетка, а не ряд: у фильма бывает 10+ озвучек,
-                                // а горизонтальный скролл внутри вертикального
-                                // на tvOS путает фокус.
-                                LazyVGrid(
-                                    columns: [
-                                        GridItem(.adaptive(minimum: 300, maximum: 340), spacing: 14),
-                                    ],
-                                    alignment: .leading,
-                                    spacing: 14
-                                ) {
+                                Menu {
                                     ForEach(tracks) { track in
                                         Button {
                                             selectedTrack = track
                                         } label: {
-                                            HStack(spacing: 8) {
-                                                if track == selectedTrack {
-                                                    Image(systemName: "checkmark")
-                                                }
+                                            if track == selectedTrack {
+                                                Label(track.title, systemImage: "checkmark")
+                                            } else {
                                                 Text(track.title)
-                                                    .font(.system(size: 24))
-                                                    .lineLimit(2)
-                                                    .multilineTextAlignment(.leading)
-                                                    .fixedSize(horizontal: false, vertical: true)
                                             }
                                         }
-                                        .buttonStyle(.bordered)
                                     }
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Text(selectedTrack?.title ?? "Выбрать")
+                                            .font(.system(size: 24))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                            .frame(maxWidth: 560, alignment: .leading)
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundStyle(.white.opacity(0.55))
+                                    }
+                                    .padding(.horizontal, 24)
+                                    .padding(.vertical, 12)
+                                    .background(.white.opacity(0.12), in: Capsule())
                                 }
+                                .accessibilityLabel("Озвучка")
                             }
                             .frame(maxWidth: 980, alignment: .leading)
                             .padding(.top, 26)
