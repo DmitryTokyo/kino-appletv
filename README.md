@@ -3,51 +3,65 @@
 Личное tvOS-приложение: смотрю кино с Kinogo и Rezka на Apple TV. Сайдлоад через
 Xcode, мимо App Store, без сервера — вся экстракция потока живёт внутри апки.
 
-Проект личный и делается для себя, поэтому без тестов на 100% покрытия и прочих
-ритуалов: главное — чтобы на приставке играло.
+## Для агента: развернуть и обновить
+
+Две команды. Всё, что можно сделать машиной, они делают сами и идемпотентны.
+
+```bash
+tools/setup.sh    # Xcode-компоненты, Homebrew+xcodegen, платформа tvOS, генерация проекта
+tools/deploy.sh   # подпись, сборка, установка и запуск на сопряжённой Apple TV
+```
+
+- `setup.sh` вызывать после клонирования и после каждой правки `project.yml`.
+- `deploy.sh` — основной способ поставить сборку: сам находит приставку, собирает
+  с `-allowProvisioningUpdates`, ставит и запускает. Сборка идёт в `.tmp/build`.
+- Проверить экстрактор без приставки: `python3 tools/kinogo/verify.py 'матрица'`
+  (см. `docs/kinogo.md`).
+- Если `deploy.sh` не находит приставку — это ручной шаг человека, см. ниже.
+
+## Что делает только человек (один раз)
+
+1. **Установить Xcode** из App Store (или с developer.apple.com). Единственное,
+   что нельзя поставить скриптом.
+2. **Войти в Apple ID**: Xcode → Settings (⌘,) → Accounts → «+». Бесплатного
+   аккаунта хватает: подпись живёт 7 дней, одновременно можно держать 3 своих
+   приложения.
+3. **Сопрячь Apple TV**: на приставке Settings → Remotes and Devices → Remote App
+   and Devices (оставить экран открытым), на Mac — Xcode → Window → Devices and
+   Simulators → Pair → ввести код с телевизора.
+
+Team ID уже прописан в `project.yml` (`DEVELOPMENT_TEAM`), bundle id —
+`com.dmitrytokyo.kinotv`. Пошаговый разбор с затыками — `docs/apple-tv.md`.
+
+## Требования
+
+- macOS с Xcode (проверено на Xcode 26.3, tvOS SDK 26.2).
+- [Homebrew](https://brew.sh).
+- Apple TV с tvOS 17+ в той же сети, что и Mac.
+- Больше ничего: `xcodegen` и платформу tvOS ставит `setup.sh`.
+
+## Разработка
+
+- Проект генерируется из `project.yml`, `.xcodeproj` в git не лежит. Новый файл в
+  `KinotV/` подхватывается автоматически, править `project.yml` не нужно.
+- Симулятор: `xcodegen generate`, открыть `KinotV.xcodeproj`, ⌘R. Или из
+  терминала: `xcodebuild -scheme KinotV -destination 'platform=tvOS Simulator,name=Apple TV 4K (3rd generation)' build`.
+- Перезапуск на приставке после правок: `tools/deploy.sh`.
+- Подпись истекла (прошло 7 дней, апка не открывается): снова `tools/deploy.sh`.
 
 ## Что уже работает
 
 - **Kinogo** — поиск → страница фильма → плеер cinemar.cc → играбельный HLS.
-  Проверено на живом сайте: `ffprobe` дважды подряд и воспроизведение в симуляторе
-  Apple TV. Как устроено и что менять при поломке — `docs/kinogo.md`.
-- **Плеер** — системный `AVPlayerViewController`: перемотка, инфопанель, выбор дорожек.
-- **Прямая ссылка** — можно вставить `.m3u8`/`.mp4` руками и проверить плеер отдельно.
+  Проверено на живом сайте (`ffprobe` дважды подряд) и на Apple TV.
+- **Плеер** — системный `AVPlayerViewController`: перемотка, инфопанель, дорожки.
+- **Прямая ссылка** — `.m3u8`/`.mp4` руками, чтобы отдельно проверить плеер.
 
 ## Что дальше
 
 - **Rezka** — порт декодера из https://github.com/voidboost/hdrezka-swiftui ;
-  пока заглушка, поэтому Rezka в интерфейсе ничего не находит.
+  пока заглушка, Rezka ничего не находит.
 - Выбор озвучки, качества и серии (сейчас берётся первая из плейлиста).
 - Постеры, история просмотра.
-
-## Сборка
-
-Нужны Xcode и [xcodegen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
-Проект генерируется из `project.yml`, `.xcodeproj` в репозиторий не кладётся.
-
-```bash
-xcodegen generate
-open KinotV.xcodeproj
-```
-
-В Xcode: Signing & Capabilities → свой Apple ID. Приставку сопрячь один раз:
-на Apple TV — Настройки → Пульты и устройства → добавить устройство разработки
-(пароль вводится на Mac), Developer Mode включится там же. Дальше `Cmd+R`.
-
-Подробный разбор сопряжения и типовых ошибок — `docs/apple-tv.md`.
-
-Бесплатный Apple ID: подпись живёт 7 дней, потом просто пересобрать (`Cmd+R`).
-
-## Проверка экстрактора без приставки
-
-```bash
-python3 tools/kinogo/verify.py 'матрица'   # два resolve + ffprobe
-```
-
-Скрипт собирает `swift`-пробу из настоящих файлов апки и подтверждает поток
-через `ffprobe`: `format_name=hls`, длительность, видео и аудио. Подробности —
-`docs/kinogo.md`. Python-окружение поднимает direnv + uv (`.envrc`, `pyproject.toml`).
 
 ## Устройство
 
@@ -60,8 +74,11 @@ KinotV/Sources/
   RezkaSource.swift      заглушка под Rezka
   DirectSource.swift     прямая ссылка
 KinotV/Views/            HomeView (поиск) и PlayerView (AVPlayerViewController)
-tools/kinogo/            проверка рецепта на Mac
-docs/kinogo.md           цепочка запросов, формат обфускации, точки поломки
+tools/setup.sh           подготовка машины и проекта
+tools/deploy.sh          сборка, подпись, установка на Apple TV
+tools/kinogo/            проверка рецепта без приставки
+docs/kinogo.md           цепочка запросов, обфускация, точки поломки
+docs/apple-tv.md         ручные шаги: Apple ID, сопряжение, подпись
 ```
 
 Решения и риски — в `AGENTS.md`.
