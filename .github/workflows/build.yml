@@ -1,0 +1,37 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Установить xcodegen
+        run: brew install xcodegen
+
+      # KinotV.xcodeproj в .gitignore: проект генерируется из project.yml.
+      - name: Сгенерировать проект
+        run: xcodegen generate
+
+      # Подпись в CI не нужна: собираем под симулятор без сертификата команды.
+      - name: Собрать под tvOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KinotV.xcodeproj \
+            -scheme KinotV \
+            -configuration Debug \
+            -destination 'generic/platform=tvOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
