@@ -29,8 +29,9 @@ struct HomeView: View {
                     Text(status).foregroundStyle(.secondary)
                 } else if !results.isEmpty {
                     // Длинное название обрезается в ячейке — полностью видно здесь.
+                    // Только название: источник (Kinogo и т. п.) в строке не нужен.
                     // Строка есть всегда, чтобы сетка не прыгала при появлении фокуса.
-                    Text(focused.map { "\($0.title) · \($0.sourceName)" } ?? " ")
+                    Text(focused?.title ?? " ")
                         .foregroundStyle(.secondary)
                 }
 
