@@ -1,8 +1,32 @@
 import Foundation
 
+/// Сеть под протоколом: в приложении — `HTTP` поверх `URLSession`, в тестах —
+/// заглушка с записанными ответами. Экстрактор ходит только через него, поэтому
+/// цепочку «страница → embed → плейлист → API» можно прогнать без сети.
+protocol HTTPClient {
+    /// Тот же клиент с дополнительными заголовками: Referer у каждой страницы свой.
+    func with(headers: [String: String]) -> any HTTPClient
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+extension HTTPClient {
+    func data(_ url: URL) async throws -> (Data, HTTPURLResponse) {
+        try await data(for: URLRequest(url: url))
+    }
+
+    func string(_ url: URL) async throws -> String {
+        let (data, http) = try await data(url)
+        guard http.statusCode == 200 else {
+            // TODO: нормальные ошибки с кодом ответа, чтобы апка показывала причину
+            throw HTTPError.status(http.statusCode)
+        }
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+}
+
 /// Тонкая обёртка над URLSession с браузерными заголовками.
 /// Сайты-источники проверяют User-Agent и Referer — голый URLSession ловит 403.
-struct HTTP {
+struct HTTP: HTTPClient {
     let headers: [String: String]
 
     static let defaultUserAgent =
@@ -14,23 +38,18 @@ struct HTTP {
         self.headers = merged
     }
 
-    func data(_ url: URL) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url)
+    func with(headers extra: [String: String]) -> any HTTPClient {
+        HTTP(headers: headers.merging(extra) { _, new in new })
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        var request = request
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw URLError(.badServerResponse)
         }
         return (data, http)
-    }
-
-    func string(_ url: URL) async throws -> String {
-        let (data, http) = try await data(url)
-        guard http.statusCode == 200 else {
-            // TODO: нормальные ошибки с кодом ответа, чтобы апка показывала причину
-            throw HTTPError.status(http.statusCode)
-        }
-        return String(data: data, encoding: .utf8) ?? ""
     }
 
     /// Первое совпадение регэкспа в тексте. group = 0 — всё совпадение.
