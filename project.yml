@@ -18,6 +18,6 @@ targets:
         ITSAppUsesNonExemptEncryption: false
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: personal.kinotv
+        PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv
         CODE_SIGN_STYLE: Automatic
         # DEVELOPMENT_TEAM: XXXXXXXXXXXXXX  # впиши свой Team ID или выбери в Xcode
