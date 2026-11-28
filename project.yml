@@ -25,3 +25,22 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: XWBB24PYKP  # Personal Team, бесплатный Apple ID
+  # Тесты разбора и обфускации — офлайн, без сети и без приставки.
+  # Платформа macOS, а не tvOS: файлы Sources/ на чистом Foundation, поэтому
+  # тест-бандл собирается из них напрямую (их же файлами, не копией) и
+  # запускается за секунды без бута симулятора. UI и фокус здесь не тестируются.
+  KinotVTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "14.0"
+    sources:
+      - KinotVTests
+      - KinotV/Sources/HTTP.swift
+      - KinotV/Sources/VideoSource.swift
+      - KinotV/Sources/MovieInfo.swift
+      - KinotV/Sources/KinogoExtractor.swift
+      - KinotV/Sources/DirectSource.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv.tests
+        GENERATE_INFOPLIST_FILE: YES

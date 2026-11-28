@@ -144,11 +144,6 @@ struct KinogoExtractor {
         return info
     }
 
-    static func titleWithoutYear(_ title: String) -> String {
-        title.replacingOccurrences(of: #"\s*\(\d{4}\)\s*$"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespaces)
-    }
-
     /// `PT1H45M` → «1 ч 45 мин». Секунды не показываем.
     static func humanDuration(_ iso: String?) -> String? {
         guard let iso, iso.hasPrefix("PT") else { return nil }
@@ -207,7 +202,7 @@ struct KinogoExtractor {
         let embedHTTP = HTTP(headers: ["Referer": pageURL.absoluteString])
         let embedHTML = try await embedHTTP.string(playerURL)
 
-        guard let blob = HTTP.firstMatch(in: embedHTML, pattern: #""file":"(#2[^"]+)""#, group: 1) else {
+        guard let blob = Self.playlistBlob(in: embedHTML) else {
             throw KinogoError.playlistNotFound
         }
         let tracks = try Self.decodePlaylist(blob)
@@ -258,6 +253,11 @@ struct KinogoExtractor {
 
     /// Маркер обфусцированного плейлиста в поле `file` (`load()` проверяет `#2`).
     static let blobPrefix = "#2"
+
+    /// Блоб плейлиста из embed-страницы: `"file":"#2…"`.
+    static func playlistBlob(in html: String) -> String? {
+        HTTP.firstMatch(in: html, pattern: #""file":"(#2[^"]+)""#, group: 1)
+    }
 
     /// `file` → JSON-плейлист озвучек.
     ///
@@ -335,21 +335,27 @@ struct KinogoExtractor {
         let src = [UInt8](bytes)
         var i = 0
         while i < src.count {
-            if src[i] == 37, i + 2 < src.count, let hi = hexValue(src[i + 1]), let lo = hexValue(src[i + 2]) {
-                if src[i + 1] == 117, i + 5 < src.count, // %uXXXX
-                   let a = hexValue(src[i + 2]), let b = hexValue(src[i + 3]),
-                   let c = hexValue(src[i + 4]), let d = hexValue(src[i + 5]) {
-                    let unit = UInt32(a) << 12 | UInt32(b) << 8 | UInt32(c) << 4 | UInt32(d)
-                    out.append(contentsOf: Array(String(UnicodeScalar(unit) ?? "?").utf8))
-                    i += 6
-                    continue
-                }
-                out.append(hi << 4 | lo)
-                i += 3
-            } else {
+            guard src[i] == 37 else {  // '%'
                 out.append(src[i])
                 i += 1
+                continue
             }
+            // `%uXXXX` проверяется первым: 'u' не hex-цифра, до %XX дело не доходит.
+            if i + 5 < src.count, src[i + 1] == 117,
+               let a = hexValue(src[i + 2]), let b = hexValue(src[i + 3]),
+               let c = hexValue(src[i + 4]), let d = hexValue(src[i + 5]) {
+                let unit = UInt32(a) << 12 | UInt32(b) << 8 | UInt32(c) << 4 | UInt32(d)
+                out.append(contentsOf: Array(String(UnicodeScalar(unit) ?? "?").utf8))
+                i += 6
+                continue
+            }
+            if i + 2 < src.count, let hi = hexValue(src[i + 1]), let lo = hexValue(src[i + 2]) {
+                out.append(hi << 4 | lo)
+                i += 3
+                continue
+            }
+            out.append(src[i])
+            i += 1
         }
         return Data(out)
     }

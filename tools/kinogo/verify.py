@@ -35,6 +35,7 @@ def build_probe():
             PROBE,
             f"{ROOT}/KinotV/Sources/HTTP.swift",
             f"{ROOT}/KinotV/Sources/VideoSource.swift",
+            f"{ROOT}/KinotV/Sources/MovieInfo.swift",
             f"{ROOT}/KinotV/Sources/KinogoExtractor.swift",
             f"{ROOT}/tools/kinogo/probe.swift",
         ],
