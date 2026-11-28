@@ -116,11 +116,13 @@ struct DetailView: View {
                                     }
                                 } label: {
                                     HStack(spacing: 12) {
+                                        // Без `frame(maxWidth:)`: иначе плашка
+                                        // растягивается на всю ширину и висит
+                                        // пустотой после короткого названия.
                                         Text(selectedTrack?.title ?? "Выбрать")
                                             .font(.system(size: 24))
                                             .lineLimit(1)
                                             .truncationMode(.tail)
-                                            .frame(maxWidth: 560, alignment: .leading)
                                         Image(systemName: "chevron.down")
                                             .font(.system(size: 17, weight: .semibold))
                                             .foregroundStyle(.white.opacity(0.55))
