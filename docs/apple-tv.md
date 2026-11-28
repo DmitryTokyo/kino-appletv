@@ -28,17 +28,24 @@ Mac'ов.
 
 ## 3. Подпись
 
-1. `xcodegen generate && open KinotV.xcodeproj`
-2. В навигаторе — проект **KinotV** → таргет **KinotV** → вкладка
-   **Signing & Capabilities**.
-3. **Automatically manage signing** — включено.
-4. **Team** — свой Apple ID (Personal Team).
-5. Если Xcode предлагает **Register Device** — нажать, приставка добавится в
-   команду.
+Проект уже сгенерирован (`KinotV.xcodeproj` лежит рядом с папкой `KinotV`).
+Если его нет — в терминале в папке проекта: `xcodegen generate`, потом открыть
+`KinotV.xcodeproj` двойным кликом.
 
-Bundle ID — `com.dmitrytokyo.kinotv`. Он должен быть свободен в аккаунте; если
-Xcode скажет, что идентификатор занят, поменять в `project.yml`
-(`PRODUCT_BUNDLE_IDENTIFIER`) на любой другой и перегенерировать проект.
+1. В левой панели Xcode (навигатор, открывается по ⌘1) на самом верху синяя
+   иконка с подписью **KinotV** — клик по ней.
+2. В большой области справа появятся вкладки: General, **Signing &
+   Capabilities**, Resource Tags, Info, Build Settings. Открыть **Signing &
+   Capabilities**.
+3. Поставить галочку **Automatically manage signing**.
+4. В поле **Team** открыть выпадающий список и выбрать свою строку вида
+   **«Твоё имя (Personal Team)»**. Если список пустой — Apple ID не добавлен,
+   вернуться к шагу 1.
+5. Bundle Identifier уже заполнен: `com.dmitrytokyo.kinotv`. Менять не надо.
+
+Если Xcode пишет, что bundle id занят — поменять в `project.yml`
+(`PRODUCT_BUNDLE_IDENTIFIER`) на любой другой, выполнить `xcodegen generate` и
+открыть проект заново.
 
 ## 4. Запуск
 
