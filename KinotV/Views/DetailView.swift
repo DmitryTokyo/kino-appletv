@@ -104,7 +104,7 @@ struct DetailView: View {
                                 // на tvOS путает фокус.
                                 LazyVGrid(
                                     columns: [
-                                        GridItem(.adaptive(minimum: 300, maximum: 460), spacing: 14),
+                                        GridItem(.adaptive(minimum: 300, maximum: 340), spacing: 14),
                                     ],
                                     alignment: .leading,
                                     spacing: 14
@@ -117,7 +117,11 @@ struct DetailView: View {
                                                 if track == selectedTrack {
                                                     Image(systemName: "checkmark")
                                                 }
-                                                Text(track.title).lineLimit(1)
+                                                Text(track.title)
+                                                    .font(.system(size: 24))
+                                                    .lineLimit(2)
+                                                    .multilineTextAlignment(.leading)
+                                                    .fixedSize(horizontal: false, vertical: true)
                                             }
                                         }
                                         .buttonStyle(.bordered)

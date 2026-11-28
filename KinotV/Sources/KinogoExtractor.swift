@@ -212,9 +212,13 @@ struct KinogoExtractor {
     }
 
     /// Озвучки фильма: то, из чего выбирает человек на странице.
+    /// Заголовки чистим от разметки — у части озвучек в `title` лежит флаг
+    /// страны (`<img src="/flags/us.png" alt=""> English (Original)`).
     func tracks(pageURL: URL, baseURL: URL) async throws -> [Track] {
         let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
-        return Self.selectable(playlist.tracks).map { Track(id: $0.id, title: $0.track.title) }
+        return Self.selectable(playlist.tracks).map {
+            Track(id: $0.id, title: Self.plainText($0.track.title))
+        }
     }
 
     /// `trackID` — id озвучки из `tracks()`. `nil` или неизвестный id —

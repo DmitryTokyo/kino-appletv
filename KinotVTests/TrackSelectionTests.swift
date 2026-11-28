@@ -35,9 +35,18 @@ struct TrackSelectionTests {
         let expected = try expected()
 
         #expect(tracks.count == expected.count)
-        #expect(tracks.map(\.title) == expected.map(\.title))
         #expect(tracks.map(\.id) == expected.map(\.id))
-        #expect(tracks.first?.title == "Дубляж (Мосфильм)")
+        // Седьмая озвучка приходит с флагом в title: `<img src="/flags/us.png">`.
+        // На экран разметка попадать не должна.
+        #expect(tracks.map(\.title) == [
+            "Дубляж (Мосфильм)",
+            "Профессиональный двухголосый",
+            "Гланц + Королёва (Проф. двухголосый)",
+            "Гаврилов Андрей (одноголосый)",
+            "Живов Юрий (одноголосый)",
+            "Рудой Евгений (одноголосый)",
+            "English (Original)",
+        ])
     }
 
     @Test("Выбранная озвучка уходит в API вместо первой")
