@@ -42,10 +42,22 @@ Mac'ов.
    **«Твоё имя (Personal Team)»**. Если список пустой — Apple ID не добавлен,
    вернуться к шагу 1.
 5. Bundle Identifier уже заполнен: `com.dmitrytokyo.kinotv`. Менять не надо.
+   Если Xcode скажет, что идентификатор занят, — поменять в `project.yml`
+   (`PRODUCT_BUNDLE_IDENTIFIER`) и перегенерировать проект.
 
-Если Xcode пишет, что bundle id занят — поменять в `project.yml`
-(`PRODUCT_BUNDLE_IDENTIFIER`) на любой другой, выполнить `xcodegen generate` и
-открыть проект заново.
+Team ID прописан в `project.yml` (`DEVELOPMENT_TEAM`), поэтому после
+`xcodegen generate` подпись настраивается сама.
+
+Если Xcode пишет **«Communication with Apple failed / Your team has no devices»**,
+он не успел зарегистрировать приставку в команде. Нажать **Try Again**; если не
+помогает — собрать из терминала, он регистрирует устройство и профиль сам:
+
+```bash
+xcodebuild -project KinotV.xcodeproj -scheme KinotV -configuration Debug \
+  -destination 'id=<UDID приставки>' -allowProvisioningUpdates build
+```
+
+UDID показывает `xcodebuild -showdestinations -scheme KinotV`.
 
 ## 4. Запуск
 
