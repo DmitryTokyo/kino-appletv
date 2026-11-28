@@ -147,7 +147,7 @@ struct DetailView: View {
         if let kp = info?.kpRating { badges.append(("КП", kp)) }
         if let imdb = info?.imdbRating { badges.append(("IMDb", imdb)) }
         if badges.isEmpty, let site = info?.siteRating {
-            badges.append(("Kinogo", String(format: "%.1f", site)))
+            badges.append((source?.name ?? movie.sourceName, String(format: "%.1f", site)))
         }
         return badges.map { (label: $0.0, value: $0.1) }
     }
@@ -176,8 +176,12 @@ struct DetailView: View {
         guard let source else { return }
         Task {
             status = "Готовлю поток…"
-            stream = try? await source.resolve(movie)
-            status = stream == nil ? "Поток не нашёлся" : ""
+            do {
+                stream = try await source.resolve(movie)
+                status = ""
+            } catch {
+                status = "Поток не нашёлся: \(error)"
+            }
         }
     }
 }

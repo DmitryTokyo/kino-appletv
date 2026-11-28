@@ -1,27 +1,60 @@
 import Foundation
 
-/// Источник kinogo: поиск по каталогу → страница фильма → обфусцированный
-/// плейлист плеера cinemar.cc → мастер-плейлист HLS.
+/// Источник Kinogo: поиск по каталогу → страница фильма → обфусцированный
+/// плейлист плеера → мастер-плейлист HLS.
 ///
 /// Вся работа с плеером и обфускацией — в `KinogoExtractor`, здесь только
-/// адреса и приведение к протоколу. Клоны вращаются (kinogo.biz, kinogo.ec, …):
-/// базовый URL — изменяемое свойство, по умолчанию живой на 2026-11-27 домен.
+/// адреса и приведение к протоколу. Зеркала сайта перечислены в
+/// `config/sources.json` (`baseURLs`): при мёртвом домене поиск идёт по
+/// следующему, а ответившее зеркало запоминается до следующего сбоя.
 final class KinogoSource: VideoSource {
-    let name = "Kinogo"
-    /// Домен сайта. Меняется, когда очередной клон умирает (сейчас живой — kinogo.ec).
-    var baseURL = URL(string: "https://kinogo.ec")!
+    let name: String
 
-    private let extractor = KinogoExtractor()
+    private let config: SourceConfig
+    private let extractor: KinogoExtractor
+    private let pool: BaseURLPool
+
+    init(config: SourceConfig, baseURLs: [URL]? = nil) {
+        self.config = config
+        self.name = config.name
+        self.extractor = KinogoExtractor(config: config)
+        self.pool = BaseURLPool(sourceID: config.id, urls: baseURLs ?? config.baseURLs.compactMap(URL.init(string:)))
+    }
 
     func search(_ query: String) async throws -> [Movie] {
-        try await extractor.search(query, baseURL: baseURL)
+        var lastError: Error?
+        for base in pool.urls {
+            do {
+                let found = try await extractor.search(query, baseURL: base)
+                guard !found.isEmpty else { continue }
+                pool.remember(base)
+                return found
+            } catch {
+                lastError = error
+            }
+        }
+        // Все зеркала ответили пусто — это «ничего не нашлось», а не сбой.
+        if let lastError, pool.urls.count == 1 { throw lastError }
+        return []
     }
 
     func resolve(_ movie: Movie) async throws -> ResolvedStream {
-        try await extractor.resolve(pageURL: movie.pageURL, baseURL: baseURL)
+        // Адрес страницы уже содержит живое зеркало — берём origin оттуда.
+        try await extractor.resolve(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
     }
 
     func info(_ movie: Movie) async throws -> MovieInfo? {
-        try await extractor.info(pageURL: movie.pageURL, baseURL: baseURL)
+        try await extractor.info(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
+    }
+}
+
+extension URL {
+    /// Схема и хост без пути: `https://host/film.html` → `https://host`.
+    var origin: URL {
+        var components = URLComponents()
+        components.scheme = scheme ?? "https"
+        components.host = host
+        components.port = port
+        return components.url ?? self
     }
 }

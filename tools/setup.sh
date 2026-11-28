@@ -39,6 +39,17 @@ step "Хуки git"
 # Разработка только в рабочих деревьях: хук не даст коммитить из главного чекаута.
 git config core.hooksPath .githooks
 
+step "Конфиг источников"
+# Домены не в git: локальный config/sources.json собирается из примера.
+# Дальше адреса правятся в нём или на приставке — «Настройки».
+if [ -f config/sources.json ]; then
+    echo "config/sources.json уже есть — не трогаю."
+else
+    cp config/sources.example.json config/sources.json
+    echo "Создан config/sources.json из примера: добавь зеркала в baseURLs"
+    echo "или введи адрес на приставке в «Настройках»."
+fi
+
 step "Проект"
 xcodegen generate
 

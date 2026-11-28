@@ -5,6 +5,11 @@ xcuserdata/
 build/
 .tmp/
 .venv/
+__pycache__/
+
+# Реальные домены источников не в git: локальный конфиг создаётся из
+# config/sources.example.json (tools/setup.sh) или правится в «Настройках».
+config/sources.json
 
 # Личная иконка и PNG ассетов: генерируются tools/icon/make.sh
 tools/icon/personal.*

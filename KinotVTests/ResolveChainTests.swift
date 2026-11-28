@@ -20,7 +20,7 @@ struct ResolveChainTests {
     @Test("От страницы фильма до ссылки на HLS")
     func fullChain() async throws {
         let stub = try stub()
-        let stream = try await KinogoExtractor(client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
+        let stream = try await KinogoExtractor(config: .kinogo(), client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
 
         #expect(
             stream.url.absoluteString
@@ -34,7 +34,7 @@ struct ResolveChainTests {
     @Test("Три запроса: страница, embed, API — с нужными Referer")
     func requestsAndHeaders() async throws {
         let stub = try stub()
-        _ = try await KinogoExtractor(client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
+        _ = try await KinogoExtractor(config: .kinogo(), client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
 
         #expect(stub.requests.count == 3)
         // Страницу просим с Referer сайта, embed — с Referer страницы.
@@ -48,7 +48,7 @@ struct ResolveChainTests {
     @Test("В API уходит POST с JSON-строкой озвучки, а не объектом")
     func apiRequestShape() async throws {
         let stub = try stub()
-        _ = try await KinogoExtractor(client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
+        _ = try await KinogoExtractor(config: .kinogo(), client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
 
         let api = try #require(stub.requests.last)
         #expect(api.httpMethod == "POST")
@@ -73,7 +73,7 @@ struct ResolveChainTests {
             .on("https://cinemar.cc/embed/45560/", fixture: "blocked.html")
 
         await #expect(throws: KinogoError.self) {
-            try await KinogoExtractor(client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
+            try await KinogoExtractor(config: .kinogo(), client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
         }
     }
 
@@ -82,7 +82,7 @@ struct ResolveChainTests {
         let stub = try stub().on("https://cinemar.cc/api/playlist/load", status: 500, body: Data())
 
         await #expect(throws: KinogoError.self) {
-            try await KinogoExtractor(client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
+            try await KinogoExtractor(config: .kinogo(), client: stub).resolve(pageURL: pageURL, baseURL: baseURL)
         }
     }
 }

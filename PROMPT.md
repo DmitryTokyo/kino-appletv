@@ -3,7 +3,7 @@
 Цель этой сессии: рабочий путь «поиск → фильм → воспроизведение» для Kinogo на Apple TV.
 
 1. Проверь окружение: Xcode (сейчас НЕ установлен — поставить из App Store) и xcodegen (`brew install xcodegen`), затем `xcodegen generate`.
-2. Отладь KinogoSource (KinotV/Sources/): селекторы в коде — только предположения с TODO. Сначала проверь их скриптом на Mac против живого сайта (curl/скрипт на Swift), потом чини код апки. Домены клонов вращаются: если kinogo.biz не отвечает, попробуй kinogo.ec.
+2. Отладь KinogoSource (KinotV/Sources/): селекторы — в `KinogoRecipe`, адреса — в `config/sources.json`. Сначала проверь цепочку на Mac (`python3 tools/kinogo/verify.py`), потом чини код апки. Домены клонов вращаются: живой адрес добавляй в `baseURLs`, кода это не касается.
 3. Собери на Apple TV (сопряжение — в README) и добейся воспроизведения m3u8 с Referer.
 4. Закоммить рабочее состояние.
 

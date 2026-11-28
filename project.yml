@@ -10,6 +10,20 @@ targets:
     platform: tvOS
     sources:
       - KinotV
+      # Пример конфига всегда в бандле. Реальный sources.json (домены, в .gitignore)
+      # докладывается скриптом ниже, если он есть; иначе апка стартует без адресов
+      # и просит добавить их в «Настройках».
+      - path: config/sources.example.json
+        buildPhase: resources
+    postBuildScripts:
+      - name: Конфиг источников
+        script: |
+          set -euo pipefail
+          src="$SRCROOT/config/sources.json"
+          if [ -f "$src" ]; then
+              cp "$src" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/sources.json"
+          fi
+        basedOnDependencyAnalysis: false
     info:
       path: KinotV/Info.plist
       properties:
@@ -38,6 +52,8 @@ targets:
       - KinotV/Sources/HTTP.swift
       - KinotV/Sources/VideoSource.swift
       - KinotV/Sources/MovieInfo.swift
+      - KinotV/Sources/SourcesConfig.swift
+      - KinotV/Sources/KinogoRecipe.swift
       - KinotV/Sources/KinogoExtractor.swift
       - KinotV/Sources/DirectSource.swift
     settings:

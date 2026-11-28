@@ -3,28 +3,33 @@
 > Эксперимент, не для продажи; всё на свой страх и риск — см. `README.md`.
 
 Проверено на живом сайте 2026-11-27. Код — `KinotV/Sources/KinogoExtractor.swift`,
-обёртка под протокол — `KinotV/Sources/KinogoSource.swift`.
+обёртка под протокол — `KinotV/Sources/KinogoSource.swift`, адреса — `config/sources.json`.
 
 ## Цепочка
 
 ```
-GET https://kinogo.ec/?do=search&subaction=search&story=<запрос>
-  → ссылки на фильмы: <a href="https://kinogo.ec/24797--matrica-perezagruzka.html"><h2>Название</h2>
-GET <страница фильма>                       Referer: https://kinogo.ec
-  → <iframe data-src="https://cinemar.cc/embed/<vid>/+<токен>">
+GET {base}/?do=search&subaction=search&story=<запрос>
+  → ссылки на фильмы: <a href="{base}/24797--matrica-perezagruzka.html"><h2>Название</h2>
+GET <страница фильма>                       Referer: {base}
+  → <iframe data-src="{player}/embed/<vid>/+<токен>">
 GET <embed-страница>                        Referer: <страница фильма>
   → Cinemar({… "file":"#2<код><блоб>"})
 локально: декод блоба                      → JSON-плейлист озвучек (у каждой свой data)
-POST https://cinemar.cc/api/playlist/load   тело: "<data>" (JSON-строка)
+POST {player}/api/playlist/load            тело: "<data>" (JSON-строка)
   → {"file":"https://host.cinemap.cc/movies/<hash>/<hash>:<час>/hls.m3u8", …}
 ```
+
+`{base}` и `{player}` — значения из локального `config/sources.json`
+(`baseURLs` и `playerHosts`). В git этого файла нет: `tools/setup.sh` создаёт
+его из `config/sources.example.json`, а в коде и скриптах адресов нет — это
+проверяет `tools/check-config.sh`.
 
 1. **Поиск.** Обычный GET, Cloudflare не мешает. Разметка — блоки
    `<div class="shortstory">`; заголовок в `<h2>` внутри ссылки, постер в
    `<img data-src="…/mini/minifull/….jpg">` (ленивый). Это сразу полноразмерный
    постер со страницы фильма (200×300, ~20–35 КБ), отдельный запрос за ним не нужен.
 2. **Страница фильма.** Плееры лежат в `data-src`, **не в `src`**.
-   Основной — `cinemar.cc/embed/<vid>/+<токен>`, запасные — `api.datavex.ws` и
+   Основной — `{player}/embed/<vid>/+<токен>`, запасные — `api.datavex.ws` и
    `sevstar` (в `li[data-provider]`), плюс youtube-трейлер (игнорируем).
    Токен в пути обязателен: `/embed/<vid>/` без него отдаёт 404, а старый токен
    не переиспользуется — берём со свежей страницы при каждом resolve.
@@ -80,11 +85,14 @@ python3 tools/kinogo/verify.py 'матрица'
 
 `tools/kinogo/verify.py` — единственная проверка, которой стоит верить:
 
-1. запускает `tools/kinogo/probe.swift`, слинкованный с настоящими
-   `HTTP.swift`, `VideoSource.swift` и `KinogoExtractor.swift` (код не дублируется);
-2. читает мастер-плейлист и пробует варианты по очереди (1080 → 240) с таймаутом
+1. запускает `tools/kinogo/probe.swift`, слинкованный с настоящими файлами
+   апки (`KinogoExtractor`, `KinogoRecipe`, `SourcesConfig`, `RecipeCheck`);
+2. берёт адреса из `config/sources.json` (`KINOTV_SOURCES`, если задан) —
+   в скрипте адресов нет;
+3. печатает десять шагов цепочки (`✔`/`✘`) — как в экране диагностики;
+4. читает мастер-плейлист и пробует варианты по очереди (1080 → 240) с таймаутом
    на каждый;
-3. требует `format_name=hls`, `duration > 0`, видеодорожку с шириной и
+5. требует `format_name=hls`, `duration > 0`, видеодорожку с шириной и
    аудиодорожку; печатает, какой вариант подтвердился.
 
 Признак «работает» — две попытки подряд.
@@ -104,14 +112,28 @@ python3 tools/kinogo/verify.py 'матрица'
 
 | Симптом | Где править |
 |---|---|
-| `playerIframeNotFound` | `KinogoExtractor.playerIframe` + `playerHost`: плеер переехал на другой домен или разметка сменила атрибут (`data-src` → `src`) |
-| `playlistNotFound` | `decodePlaylist`: сменился маркер `#2`, формат кусков (32 → другое число в `chunkLimit`) или разделитель |
+| `playerIframeNotFound` | `KinogoRecipe.lazySource` + `playerHosts` в конфиге: плеер переехал на другой домен или разметка сменила атрибут (`data-src` → `src`) |
+| `playlistNotFound` | `decodePlaylist`: сменился маркер `#2`, формат кусков (32 → другое число в `KinogoRecipe.chunkLimit`) или разделитель |
 | `playlistDecodeFailed` | конвейер после base64: перестал быть `escape()`/`decodeURIComponent()` или поменялась схема JSON |
-| `apiFailed` | `loadStream`: сменился путь `/api/playlist/load`, формат тела (строка ↔ объект) или обёртка ответа (`data` вместо плоского `file`) |
+| `apiFailed` | `loadStream`: сменился путь в `playlistAPI` (конфиг), формат тела (строка ↔ объект) или обёртка ответа (`data` вместо плоского `file`) |
 | поток 403/404 | не пускать `Referer`/`User-Agent` из `resolve` или сменился хост CDN (сейчас `cinemap.cc`) |
 
-Домены сайта (`kinogo.ec`) — свойство `KinogoSource.baseURL`, плеера
-(`cinemar.cc`) — `KinogoExtractor.playerHost`.
+Домены сайта (`baseURLs`) и плеера (`playerHosts`) — в `config/sources.json`.
+Те же значения правятся на приставке: главный экран → «Настройки».
+Разметка — `KinogoRecipe`, адресов в нём нет.
+
+## Экран диагностики
+
+Главный экран → «Настройки» → «Проверить источник». Десять шагов цепочки
+зелёным/красным показывают, где порвалось:
+
+- `Поиск: разметка` — изменился класс блока или ссылка в выдаче;
+- `Страница: плеер` — плеер переехал на другой домен;
+- `Карточка: описание` — карточка есть, но описание пустое (редизайн JSON-LD);
+- `Плейлист: декод` / `API` — обфускация или API плеера.
+
+Тот же движок на Mac: `tools/kinogo/probe.swift` через
+`python3 tools/kinogo/verify.py`.
 
 ## Известные ограничения
 

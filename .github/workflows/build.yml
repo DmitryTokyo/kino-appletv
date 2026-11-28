@@ -19,6 +19,11 @@ jobs:
       - name: Установить xcodegen
         run: brew install xcodegen
 
+      # Домены источников — только в config/sources.json; этот шаг не даёт
+      # им вернуться в код и проверяет, что конфиг валиден.
+      - name: Проверить конфиг источников
+        run: bash tools/check-config.sh
+
       # KinotV.xcodeproj в .gitignore: проект генерируется из project.yml.
       - name: Сгенерировать проект
         run: xcodegen generate
