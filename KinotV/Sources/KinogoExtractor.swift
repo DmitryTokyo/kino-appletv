@@ -21,7 +21,8 @@ struct KinogoExtractor {
     /// Домен плеера. Если плеер переехал на другой домен — менять здесь.
     var playerHost = "cinemar.cc"
 
-    private let http = HTTP()
+    /// Сеть. В тестах подменяется заглушкой с записанными ответами.
+    var client: any HTTPClient = HTTP()
 
     // MARK: - Шаг 1. Поиск
 
@@ -33,7 +34,7 @@ struct KinogoExtractor {
             URLQueryItem(name: "story", value: query),
         ]
         guard let url = components.url else { throw KinogoError.malformedURL }
-        let html = try await http.string(url)
+        let html = try await client.string(url)
         return Self.parseSearch(html, base: baseURL)
     }
 
@@ -94,7 +95,7 @@ struct KinogoExtractor {
     /// стабильнее вёрстки — при редизайне страницы ломается реже.
     /// Оценки КП/ИМДб и запасное описание — регуляркой из HTML.
     func info(pageURL: URL, baseURL: URL) async throws -> MovieInfo {
-        let pageHTTP = HTTP(headers: ["Referer": baseURL.absoluteString])
+        let pageHTTP = client.with(headers: ["Referer": baseURL.absoluteString])
         return try Self.parseInfo(try await pageHTTP.string(pageURL), base: baseURL)
     }
 
@@ -192,14 +193,14 @@ struct KinogoExtractor {
     // MARK: - Шаг 3. Плейлист из embed-страницы
 
     func resolve(pageURL: URL, baseURL: URL) async throws -> ResolvedStream {
-        let pageHTTP = HTTP(headers: ["Referer": baseURL.absoluteString])
+        let pageHTTP = client.with(headers: ["Referer": baseURL.absoluteString])
         let pageHTML = try await pageHTTP.string(pageURL)
 
         guard let playerURL = Self.playerIframe(in: pageHTML, playerHost: playerHost) else {
             throw KinogoError.playerIframeNotFound
         }
 
-        let embedHTTP = HTTP(headers: ["Referer": pageURL.absoluteString])
+        let embedHTTP = client.with(headers: ["Referer": pageURL.absoluteString])
         let embedHTML = try await embedHTTP.string(playerURL)
 
         guard let blob = Self.playlistBlob(in: embedHTML) else {
@@ -235,9 +236,9 @@ struct KinogoExtractor {
         // Сервер ждёт именно JSON-строку, а не объект: JSON.stringify(currentItem.data).
         request.httpBody = try JSONEncoder().encode(trackData)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw KinogoError.apiFailed((response as? HTTPURLResponse)?.statusCode ?? -1)
+        let (data, http) = try await client.data(for: request)
+        guard (200..<300).contains(http.statusCode) else {
+            throw KinogoError.apiFailed(http.statusCode)
         }
         do {
             return try JSONDecoder().decode(KinogoStream.self, from: data)
