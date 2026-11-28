@@ -13,6 +13,11 @@ struct DetailView: View {
     @State private var status = ""
     @State private var stream: ResolvedStream?
 
+    /// Отметка «просмотрено» живёт в UserDefaults, поэтому переживает
+    /// переподпись и перезапуск.
+    @ObservedObject private var watched = WatchedStore.shared
+    private var isWatched: Bool { watched.isWatched(movie) }
+
     private var title: String { info?.title ?? strippingYear(movie.title) }
     private var posterURL: URL? { info?.posterURL ?? movie.posterURL }
     private var subtitle: String? {
@@ -98,6 +103,18 @@ struct DetailView: View {
                             .buttonStyle(.borderedProminent)
                             .controlSize(.large)
 
+                            Button {
+                                watched.toggle(movie)
+                            } label: {
+                                Label(
+                                    isWatched ? "Просмотрено" : "Отметить просмотренным",
+                                    systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle"
+                                )
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .foregroundStyle(isWatched ? Color.green : Color.white.opacity(0.85))
+
                             if !status.isEmpty {
                                 Text(status)
                                     .font(.system(size: 22))
@@ -174,6 +191,9 @@ struct DetailView: View {
 
     private func play() {
         guard let source else { return }
+        // Нажал «Смотреть» — фильм попадает в список просмотренного.
+        // Снять отметку можно кнопкой рядом, история от этого не страдает.
+        watched.markWatched(movie)
         Task {
             status = "Готовлю поток…"
             do {
