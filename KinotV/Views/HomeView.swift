@@ -29,9 +29,9 @@ struct HomeView: View {
                     Text(status).foregroundStyle(.secondary)
                 } else if !results.isEmpty {
                     // Длинное название обрезается в ячейке — полностью видно здесь.
-                    // Только название: источник (Kinogo и т. п.) в строке не нужен.
+                    // Строка: полное название и страна производства, без сайта-источника.
                     // Строка есть всегда, чтобы сетка не прыгала при появлении фокуса.
-                    Text(focused?.title ?? " ")
+                    Text(focused.map(caption) ?? " ")
                         .foregroundStyle(.secondary)
                 }
 
@@ -61,6 +61,14 @@ struct HomeView: View {
 
     private var focused: Movie? {
         results.first { $0.id == focusedID }
+    }
+
+    /// «Матрица (1999) · США, Австралия»: полное название и страна производства.
+    /// Страны нет (прямая ссылка, чужой источник) — печатаем одно название.
+    private func caption(for movie: Movie) -> String {
+        movie.countries.isEmpty
+            ? movie.title
+            : "\(movie.title) · \(movie.countries.joined(separator: ", "))"
     }
 
     private func runSearch() {
