@@ -103,17 +103,12 @@ private struct PosterButton: View {
                 PosterImage(url: movie.posterURL)
                     .frame(width: Self.width, height: Self.posterHeight)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(.white, lineWidth: 4)
-                            .opacity(isFocused ? 1 : 0)
-                    }
 
                 Text(movie.title)
                     .font(.system(size: 24))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .foregroundStyle(isFocused ? .white : .secondary)
+                    .foregroundStyle(.secondary)
                     .frame(width: Self.width, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.04 : 1, anchor: .center)
