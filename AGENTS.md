@@ -13,6 +13,12 @@ Apple, Kinogo, Rezka и правообладателями. Всё делает�
 ## Настройки репозитория
 
 - Ветка на задачу → push → PR → зелёная сборка → merge в `main`. Прямо в `main` не коммитим.
+- Разработка — только в рабочих деревьях. Главный чекаут (`kinotv-project/kinotv`) держим на
+  `main` и не коммитим в нём: хук `.githooks/pre-commit` отклонит такой коммит, `core.hooksPath`
+  включает `tools/setup.sh`.
+- Соседи главного чекаута — папки задач: `kinotv-project/<задача>`. Их создаёт
+  `OpenChamber → New worktree` (`worktree.directory` в `.opencode/opencode.json`), руками
+  `git worktree add ../…` не делаем.
 - Remote: https://github.com/DmitryTokyo/kino-appletv (публичный), итог уходит в `main` через PR.
 - Общаемся и пишем задачи на русском.
 - Общие правила: `~/dev/agent/workflow/README.md`. Правила репозитория важнее общих.

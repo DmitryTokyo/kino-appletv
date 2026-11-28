@@ -35,6 +35,10 @@ step "Иконка"
 # Дефолтная, если нет tools/icon/personal.jpg — своя картинка не в git.
 tools/icon/make.sh
 
+step "Хуки git"
+# Разработка только в рабочих деревьях: хук не даст коммитить из главного чекаута.
+git config core.hooksPath .githooks
+
 step "Проект"
 xcodegen generate
 
