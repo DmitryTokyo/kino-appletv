@@ -121,6 +121,9 @@ struct DetailView: View {
                                         }
                                     }
                                 } label: {
+                                    // Плашку вокруг Menu tvOS рисует сама, вместе с
+                                    // фокусом. Своя заливка внутри давала вторую
+                                    // капсулу — «ободок» в кнопке, поэтому её нет.
                                     HStack(spacing: 12) {
                                         // Без `frame(maxWidth:)`: иначе плашка
                                         // растягивается на всю ширину и висит
@@ -131,15 +134,7 @@ struct DetailView: View {
                                             .truncationMode(.tail)
                                         Image(systemName: "chevron.down")
                                             .font(.system(size: 17, weight: .semibold))
-                                            .foregroundStyle(.white.opacity(0.55))
                                     }
-                                    .padding(.horizontal, 24)
-                                    .padding(.vertical, 12)
-                                    // Заливка вместо контура: tvOS рисует вокруг
-                                    // Menu свою рамку, и любой свой контур внутри
-                                    // выглядел второй обводкой. Белая заливка —
-                                    // только у «Смотреть», иначе два акцента.
-                                    .background(.white.opacity(0.05), in: Capsule())
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Озвучка")
@@ -158,14 +153,17 @@ struct DetailView: View {
                             Button {
                                 watched.toggle(movie)
                             } label: {
+                                // Цвет шрифта задаёт tvOS: в фокусе кнопка светлеет
+                                // и текст становится тёмным. Свой `foregroundStyle`
+                                // эту подмену отменял — в фокусе белое на белом.
+                                // Отметку видно по залитой галочке.
                                 Label(
-                                    isWatched ? "Просмотрено" : "Отметить просмотренным",
+                                    "Просмотрено",
                                     systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle"
                                 )
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.large)
-                            .foregroundStyle(isWatched ? Color.green : Color.white.opacity(0.85))
 
                             if case let .inProgress(progress) = watchStatus {
                                 Text("Начато: \(Int(progress * 100))%")
