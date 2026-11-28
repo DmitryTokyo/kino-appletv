@@ -97,6 +97,20 @@ private struct PosterButton: View {
     let isFocused: Bool
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// Цвет подписи под постером. На тёмном фоне — светло-серый, в фокусе
+    /// белый; на светлом — тёмно-серый, в фокусе чёрный. Иначе система
+    /// перекрашивает текст в чёрный сама, и на тёмном фоне его не видно.
+    private var titleColor: Color {
+        switch (colorScheme, isFocused) {
+        case (.dark, true): .white
+        case (.dark, false): .white.opacity(0.62)
+        case (_, true): .black
+        case (_, false): .black.opacity(0.62)
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
@@ -108,7 +122,7 @@ private struct PosterButton: View {
                     .font(.system(size: 24))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(titleColor)
                     .frame(width: Self.width, alignment: .leading)
             }
             .scaleEffect(isFocused ? 1.04 : 1, anchor: .center)
