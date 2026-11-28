@@ -19,7 +19,8 @@ POST https://cinemar.cc/api/playlist/load   тело: "<data>" (JSON-строк�
 
 1. **Поиск.** Обычный GET, Cloudflare не мешает. Разметка — блоки
    `<div class="shortstory">`; заголовок в `<h2>` внутри ссылки, постер в
-   `<img data-src="…">` (ленивый).
+   `<img data-src="…/mini/minifull/….jpg">` (ленивый). Это сразу полноразмерный
+   постер со страницы фильма (200×300, ~20–35 КБ), отдельный запрос за ним не нужен.
 2. **Страница фильма.** Плееры лежат в `data-src`, **не в `src`**.
    Основной — `cinemar.cc/embed/<vid>/+<токен>`, запасные — `api.datavex.ws` и
    `sevstar` (в `li[data-provider]`), плюс youtube-трейлер (игнорируем).
