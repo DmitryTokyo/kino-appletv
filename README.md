@@ -1,44 +1,65 @@
 # KinotV
 
-Личная апка для Apple TV: кино с Rezka и Kinogo, без App Store и без сервера.
+Личное tvOS-приложение: смотрю кино с Kinogo и Rezka на Apple TV. Сайдлоад через
+Xcode, мимо App Store, без сервера — вся экстракция потока живёт внутри апки.
 
-## Что нужно поставить
+Проект личный и делается для себя, поэтому без тестов на 100% покрытия и прочих
+ритуалов: главное — чтобы на приставке играло.
 
-1. **Xcode** из App Store (сейчас НЕ установлен на этой машине) — займёт полчаса на загрузку.
-2. **xcodegen**: `brew install xcodegen`
+## Что уже работает
+
+- **Kinogo** — поиск → страница фильма → плеер cinemar.cc → играбельный HLS.
+  Проверено на живом сайте: `ffprobe` дважды подряд и воспроизведение в симуляторе
+  Apple TV. Как устроено и что менять при поломке — `docs/kinogo.md`.
+- **Плеер** — системный `AVPlayerViewController`: перемотка, инфопанель, выбор дорожек.
+- **Прямая ссылка** — можно вставить `.m3u8`/`.mp4` руками и проверить плеер отдельно.
+
+## Что дальше
+
+- **Rezka** — порт декодера из https://github.com/voidboost/hdrezka-swiftui ;
+  пока заглушка, поэтому Rezka в интерфейсе ничего не находит.
+- Выбор озвучки, качества и серии (сейчас берётся первая из плейлиста).
+- Постеры, история просмотра.
 
 ## Сборка
 
+Нужны Xcode и [xcodegen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+Проект генерируется из `project.yml`, `.xcodeproj` в репозиторий не кладётся.
+
 ```bash
-xcodegen generate          # создаёт KinotV.xcodeproj из project.yml
+xcodegen generate
 open KinotV.xcodeproj
 ```
 
-В Xcode: Signing & Capabilities → выбрать свой Apple ID (team). Приставку сопрячь один раз:
-на Apple TV — Настройки → Пульты и устройства → добавить устройство разработки (пароль вводится на Mac),
-Developer Mode включится там же. Дальше `Cmd+R` — апка на ТВ.
+В Xcode: Signing & Capabilities → свой Apple ID. Приставку сопрячь один раз:
+на Apple TV — Настройки → Пульты и устройства → добавить устройство разработки
+(пароль вводится на Mac), Developer Mode включится там же. Дальше `Cmd+R`.
 
-## Ритуал пересборки
+Бесплатный Apple ID: подпись живёт 7 дней, потом просто пересобрать (`Cmd+R`).
 
-Бесплатный Apple ID: подписка живёт **7 дней**. Апка не откроется — просто пересобери в Xcode (`Cmd+R`),
-подпись обновится. Платный разработчик ($99/год) — раз в год.
-
-## Проверочные скрипты
-
-`tools/kinogo/` — проверка экстракции на Mac (см. `docs/kinogo.md`). Python-окружение
-поднимается само: direnv читает `.envrc`, uv создаёт `.venv` из Python 3.14 (pyenv) и
-ставит ruff. Первый заход в каталог — `direnv allow .`.
+## Проверка экстрактора без приставки
 
 ```bash
 python3 tools/kinogo/verify.py 'матрица'   # два resolve + ffprobe
-ruff check tools/                          # линт (конфиг в pyproject.toml)
 ```
 
-## План
+Скрипт собирает `swift`-пробу из настоящих файлов апки и подтверждает поток
+через `ffprobe`: `format_name=hls`, длительность, видео и аудио. Подробности —
+`docs/kinogo.md`. Python-окружение поднимает direnv + uv (`.envrc`, `pyproject.toml`).
 
-1. Kinogo: поиск → iframe → m3u8 → воспроизведение. Экстракция доведена и проверена
-   на Mac (`docs/kinogo.md`), осталась сборка на приставке.
-2. Rezka: порт декодера из https://github.com/voidboost/hdrezka-swiftui .
-3. Потом: постеры, история, озвучки/качества Rezka.
+## Устройство
+
+```
+KinotV/Sources/
+  VideoSource.swift      протокол источника, Movie, ResolvedStream
+  HTTP.swift             URLSession с браузерными заголовками
+  KinogoSource.swift     источник Kinogo поверх экстрактора
+  KinogoExtractor.swift  вся работа с сайтом и обфускацией плеера
+  RezkaSource.swift      заглушка под Rezka
+  DirectSource.swift     прямая ссылка
+KinotV/Views/            HomeView (поиск) и PlayerView (AVPlayerViewController)
+tools/kinogo/            проверка рецепта на Mac
+docs/kinogo.md           цепочка запросов, формат обфускации, точки поломки
+```
 
 Решения и риски — в `AGENTS.md`.
