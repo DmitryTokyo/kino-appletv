@@ -1,0 +1,15 @@
+#!/bin/sh
+# Разработка идёт в рабочих деревьях, а не в главном чекауте.
+# Правило репозитория — AGENTS.md, «Ветки и рабочие деревья».
+# Срабатывает только в главном чекауте: там git-каталог и общий каталог совпадают.
+git_dir=$(git rev-parse --absolute-git-dir 2>/dev/null) || exit 0
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
+
+if [ "$git_dir" = "$common_dir" ]; then
+    printf 'Коммит из главного чекаута запрещён.\n\n' >&2
+    printf 'Работай в рабочем дереве:\n' >&2
+    printf '  OpenChamber → New worktree, или: git worktree add ../<задача>\n' >&2
+    exit 1
+fi
+
+exit 0
