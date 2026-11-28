@@ -1,5 +1,6 @@
 .DS_Store
 *.xcodeproj
+KinotV/Info.plist
 xcuserdata/
 build/
 .tmp/

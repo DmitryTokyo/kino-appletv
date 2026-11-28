@@ -15,13 +15,14 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
     let stream: ResolvedStream
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
-        var options: [String: Any] = [:]
-        if !stream.headers.isEmpty {
-            options[AVURLAssetHTTPHeadersKey] = stream.headers
-        }
-        let asset = AVURLAsset(url: stream.url, options: options)
+        // На tvOS нет AVURLAssetHTTPHeaderFieldsKey — заголовки в AVURLAsset не
+        // передать. Проверено 2026-11-28: cinemap отдаёт HLS без Referer, поэтому
+        // обычного AVURLAsset хватает. Если CDN начнёт требовать заголовки —
+        // проксировать поток через AVAssetResourceLoaderDelegate.
+        let asset = AVURLAsset(url: stream.url)
         let controller = AVPlayerViewController()
-        controller.player = AVPlayer(asset: asset)
+        controller.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        controller.player?.play()
         return controller
     }
 

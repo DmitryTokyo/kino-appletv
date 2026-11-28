@@ -109,5 +109,9 @@ python3 tools/kinogo/verify.py 'матрица'
   в stderr. Проверять вариантами, а не мастером.
 - У `sevstar` и `datavex` ссылка тоже не в HTML (подписанный API/HLS.js), но они
   не понадобились: cinemar вскрыт. Они остаются запасным путём.
+- На tvOS `AVURLAssetHTTPHeaderFieldsKey` нет: `ResolvedStream.headers` в
+  `AVURLAsset` не передать. Плееру это и не нужно — `cinemap.cc` отдаёт HLS без
+  `Referer` (проверено 2026-11-28). Если CDN начнёт требовать заголовки — городить
+  `AVAssetResourceLoaderDelegate`-прокси.
 - Озвучка и серия не выбираются: берётся первые из плейлиста. Выбор — отдельная
   задача на уровне UI.
