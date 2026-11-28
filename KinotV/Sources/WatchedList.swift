@@ -76,8 +76,8 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
 
     /// Досмотрели: 90% достаточно, титры и обрыв записи не мешают.
     static let watchedThreshold = 0.9
-    /// Начали: первые проценты — ещё не «в процессе», это случайная заставка.
-    static let startedThreshold = 0.02
+    /// Начали: 0.5% — это примерно полминуты фильма; заставка ещё не в счёт.
+    static let startedThreshold = 0.005
     /// Мельче этого прогресс не двигаем: иначе каждый тик плеера уходит в Gist.
     static let progressStep = 0.01
 
