@@ -89,25 +89,32 @@ def resolve_once():
     return url
 
 
-def master_variants(url):
+def master_playlist(url):
+    """Мастер-плейлист и его варианты. Свой GET: ffprobe на мастере у нового
+    CDN (interkh) виснет, а простой запрос отвечает за секунду."""
     req = urllib.request.Request(url, headers=HEADERS)
     body = urllib.request.urlopen(req, timeout=20).read().decode()
-    variant_urls = [
+    variants = [
         urllib.request.urljoin(url, line.strip())
         for line in body.splitlines()
         if line.strip() and not line.startswith("#")
     ]
     order = {"1080": 0, "720": 1, "480": 2, "360": 3, "240": 4}
-    return sorted(variant_urls, key=lambda u: next((v for k, v in order.items() if f"/{k}.mp4" in u), 9))
+    variants.sort(key=lambda u: next((v for k, v in order.items() if f"/{k}.mp4" in u), 9))
+    # У datavex звук — отдельные дорожки EXT-X-MEDIA, внутри варианта его нет.
+    audio = re.search(r'#EXT-X-MEDIA:TYPE=AUDIO[^\n]*?URI="([^"]+)"', body)
+    audio_url = urllib.request.urljoin(url, audio.group(1)) if audio else None
+    return variants, audio_url
 
 
-def probe_variant(url, timeout=25):
+def probe(url, want_video=True, want_audio=True, timeout=45):
+    """ffprobe по ссылке: hls, длительность и запрошенные виды дорожек."""
     cmd = [
         "ffprobe",
         "-v",
         "error",
         "-rw_timeout",
-        "15000000",
+        "20000000",
         "-show_entries",
         "format=duration,format_name",
         "-show_entries",
@@ -124,11 +131,49 @@ def probe_variant(url, timeout=25):
         return None
     data = json.loads(res.stdout or "{}")
     fmt = data.get("format", {})
-    video = [s for s in data.get("streams", []) if s.get("codec_type") == "video" and s.get("width")]
-    audio = [s for s in data.get("streams", []) if s.get("codec_type") == "audio"]
-    if fmt.get("format_name") != "hls" or float(fmt.get("duration") or 0) <= 0 or not video or not audio:
+    # У плейлиста с несколькими `programs` дорожки лежат внутри программ,
+    # у одиночного варианта — на верхнем уровне.
+    streams = list(data.get("streams", []))
+    for program in data.get("programs", []):
+        streams += program.get("streams", [])
+    video = [s for s in streams if s.get("codec_type") == "video" and s.get("width")]
+    audio = [s for s in streams if s.get("codec_type") == "audio"]
+    ok = fmt.get("format_name") == "hls" and float(fmt.get("duration") or 0) > 0
+    ok = ok and (bool(video) or not want_video) and (bool(audio) or not want_audio)
+    if not ok:
+        reason = res.stderr.strip().splitlines()
+        detail = (
+            f"rc={res.returncode} format={fmt.get('format_name')} dur={fmt.get('duration')}"
+            f" video={len(video)} audio={len(audio)}"
+        )
+        print(f"    ffprobe: {detail}" + (f" | {reason[-1][:120]}" if reason else ""))
         return None
-    return fmt, video[0], len(audio)
+    return fmt, video[0] if video else None, len(audio)
+
+
+def check_playlist(url):
+    """Подтверждает поток целиком: видео в варианте и звук.
+
+    У cinemap звук лежит внутри варианта, у datavex — отдельной дорожкой,
+    поэтому после неудачи пробуем вариант без звука и первую звуковую дорожку
+    по отдельности.
+    """
+    variants, audio_url = master_playlist(url)
+    print(f"вариантов: {len(variants)}, звук: {'дорожкой' if audio_url else 'внутри'}")
+    for variant in variants:
+        started = time.time()
+        got = probe(variant)
+        if got:
+            print(f"  вариант: живой ({time.time() - started:.1f}s)")
+            return got
+        if audio_url:
+            video = probe(variant, want_audio=False, timeout=25)
+            sound = probe(audio_url, want_video=False, timeout=25) if video else None
+            if video and sound:
+                print(f"  вариант: живой, видео + дорожка звука ({time.time() - started:.1f}s)")
+                return video[0], video[1], sound[2]
+        print(f"  вариант: нет ({time.time() - started:.1f}s)")
+    return None
 
 
 build_probe()
@@ -136,26 +181,14 @@ build_probe()
 for attempt in (1, 2):
     print(f"--- попытка {attempt} ---")
     url = resolve_once()
-    variants = master_variants(url)
-    print(f"вариантов: {len(variants)}")
-    confirmed = None
-    for variant in variants:
-        started = time.time()
-        got = probe_variant(variant)
-        name = re.search(r"/(\d+)\.mp4", variant)
-        print(
-            f"  {name.group(1) if name else '?'}p: {'живой' if got else 'нет'} ({time.time() - started:.1f}s)"
-        )
-        if got:
-            fmt, video, audio = got
-            print(
-                f"    ffprobe: hls, duration={fmt['duration']}s, "
-                f"{video['codec_name']} {video['width']}x{video['height']}, дорожек {audio}"
-            )
-            confirmed = variant
-            break
+    confirmed = check_playlist(url)
     if not confirmed:
         sys.exit("ffprobe: ни один вариант не подтвердился")
+    fmt, video, audio = confirmed
+    print(
+        f"  ffprobe: hls, duration={fmt['duration']}s, "
+        f"{video['codec_name']} {video['width']}x{video['height']}, дорожек {audio}"
+    )
     time.sleep(2)
 
 print("OK: два resolve подряд дали играбельный HLS")
