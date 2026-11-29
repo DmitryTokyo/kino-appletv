@@ -46,6 +46,9 @@ struct Episode: Identifiable, Hashable {
     let date: String?
     /// Готовое «48 мин», если источник отдал длительность.
     let duration: String?
+    /// Озвучки именно этой серии. У источника набор и порядок у серий разные,
+    /// поэтому список серии нельзя подменить списком сериала.
+    var tracks: [Track] = []
 }
 
 struct ResolvedStream {
