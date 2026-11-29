@@ -38,6 +38,10 @@ targets:
         CFBundleDisplayName: KinotV
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
+        # Плеер ходит на http://127.0.0.1:<порт> — локальный прокси для HLS.
+        # В tvOS 17 ATS по умолчанию не пускает http на IP-адреса.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         # Кинотеатр всегда тёмный, независимо от темы Apple TV: иначе фон
         # становится светло-серым, а системная подсветка фокуса — белой плашкой.
         UIUserInterfaceStyle: Dark
@@ -68,6 +72,7 @@ targets:
       - KinotV/Sources/KinogoInline.swift
       - KinotV/Sources/KinogoExtractor.swift
       - KinotV/Sources/DirectSource.swift
+      - KinotV/Sources/StreamQuality.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv.tests

@@ -6,9 +6,38 @@ struct PlayerView: View {
     /// Доля просмотра 0…1: плеер сообщает её раз в пять секунд, пока идёт видео.
     var onProgress: ((Double) -> Void)? = nil
 
+    /// Класс качества, который играет прямо сейчас: «1080p», «720p», «480p».
+    @State private var quality: String?
+    /// Плашка качества гаснет через несколько секунд, чтобы не висеть поверх кино.
+    @State private var showsQuality = false
+
     var body: some View {
-        VideoPlayerController(stream: stream, onProgress: onProgress)
+        ZStack(alignment: .topTrailing) {
+            VideoPlayerController(stream: stream, onProgress: onProgress) { size in
+                quality = StreamQuality.label(forWidth: Int(size.width))
+            }
             .ignoresSafeArea()
+
+            if let quality {
+                Text(quality)
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 7)
+                    .background(.black.opacity(0.5), in: Capsule())
+                    .padding(.top, 28)
+                    .padding(.trailing, 44)
+                    .opacity(showsQuality ? 1 : 0)
+                    .animation(.easeInOut(duration: 0.4), value: showsQuality)
+            }
+        }
+        .onChange(of: quality) { _, _ in
+            showsQuality = true
+            Task {
+                try? await Task.sleep(for: .seconds(8))
+                showsQuality = false
+            }
+        }
     }
 }
 
@@ -16,17 +45,18 @@ struct PlayerView: View {
 private struct VideoPlayerController: UIViewControllerRepresentable {
     let stream: ResolvedStream
     let onProgress: ((Double) -> Void)?
+    let onSize: ((CGSize) -> Void)?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onProgress: onProgress)
+        Coordinator(stream: stream, onProgress: onProgress, onSize: onSize)
     }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
-        // На tvOS нет AVURLAssetHTTPHeaderFieldsKey — заголовки в AVURLAsset не
-        // передать. Проверено 2026-11-28: cinemap отдаёт HLS без Referer, поэтому
-        // обычного AVURLAsset хватает. Если CDN начнёт требовать заголовки —
-        // проксировать поток через AVAssetResourceLoaderDelegate.
-        let asset = AVURLAsset(url: stream.url)
+        // HLS идёт через локальный прокси: CDN отдаёт 410 на сегменты любому,
+        // кроме браузерного, UA. На tvOS заголовки в AVURLAsset не передать
+        // (AVURLAssetHTTPHeaderFieldsKey нет), а сегменты Apple не пускает через
+        // AVAssetResourceLoader (-12881). Прямые ссылки (mp4) играем как есть.
+        let asset = AVURLAsset(url: context.coordinator.playbackURL ?? stream.url)
         let controller = AVPlayerViewController()
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         controller.player = player
@@ -40,12 +70,20 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
     /// Тикающий наблюдатель живёт в координаторе: без него его не снять,
     /// а не снятый наблюдатель ломает плеер при выходе с экрана.
     final class Coordinator {
+        /// Локальный прокси для HLS: держим, пока жив плеер, — он живёт до
+        /// `deinit` координатора и останавливается там же.
+        let server: LocalStreamServer?
         private let onProgress: ((Double) -> Void)?
+        private let onSize: ((CGSize) -> Void)?
         private weak var player: AVPlayer?
         private var observer: Any?
+        private var sizeTimer: Timer?
 
-        init(onProgress: ((Double) -> Void)?) {
+        init(stream: ResolvedStream, onProgress: ((Double) -> Void)?, onSize: ((CGSize) -> Void)?) {
+            let isHLS = stream.url.pathExtension.lowercased() == "m3u8"
+            self.server = isHLS ? LocalStreamServer(remoteURL: stream.url) : nil
             self.onProgress = onProgress
+            self.onSize = onSize
         }
 
         func start(player: AVPlayer, stream: ResolvedStream) {
@@ -63,11 +101,23 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
                 guard fraction.isFinite else { return }
                 self.onProgress?(min(max(fraction, 0), 1))
             }
+            // Разрешение меняется на ходу (ABR переключает вариант), а KVO на
+            // `presentationSize` не обещан — раз в секунду читаем напрямую.
+            sizeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self, let size = self.player?.currentItem?.presentationSize,
+                      size.width > 0, size.height > 0 else { return }
+                self.onSize?(size)
+            }
         }
 
         deinit {
             if let observer { player?.removeTimeObserver(observer) }
+            sizeTimer?.invalidate()
+            server?.stop()
         }
+
+        /// Адрес для AVURLAsset: прокси, если он поднялся, иначе прямой.
+        var playbackURL: URL? { server?.masterURL }
 
         /// Дорожки звука в мастере HLS идут в том же порядке, что `audio.names`
         /// у источника: имена в мастере технические (`rus0`, `eng7`), индекс —
