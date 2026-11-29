@@ -68,6 +68,7 @@ targets:
       - KinotV/Sources/KinogoInline.swift
       - KinotV/Sources/KinogoExtractor.swift
       - KinotV/Sources/DirectSource.swift
+      - KinotV/Sources/StreamQuality.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv.tests
