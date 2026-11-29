@@ -18,6 +18,8 @@ struct DetailView: View {
     @State private var seasonNumber: Int?
     @State private var episode: Episode?
     @State private var status = ""
+    /// Поток не открылся: рядом со статусом появляется «Ещё раз».
+    @State private var playFailed = false
     @State private var stream: ResolvedStream?
 
     @FocusState private var focusedSeason: Int?
@@ -191,6 +193,12 @@ struct DetailView: View {
                                 Text(status)
                                     .font(.system(size: 22))
                                     .foregroundStyle(.white.opacity(0.6))
+                            }
+
+                            if playFailed {
+                                Button("Ещё раз", action: play)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.large)
                             }
                         }
                         .padding(.top, 36)
@@ -419,12 +427,17 @@ struct DetailView: View {
         // Снять отметку можно кнопкой рядом, история от этого не страдает.
         watched.markWatched(movie)
         Task {
+            playFailed = false
             status = "Готовлю поток…"
             do {
                 stream = try await source.resolve(movie, track: selectedTrack, episode: episode)
                 status = ""
             } catch {
-                status = "Поток не нашёлся: \(error)"
+                // Имя ошибки (`playlistNotFound`) человеку ничего не говорит:
+                // показываем причину, подробности остаются в диагностике.
+                status = (error as? KinogoError)?.userMessage
+                    ?? "Не получилось запустить поток. Попробуй ещё раз."
+                playFailed = true
             }
         }
     }

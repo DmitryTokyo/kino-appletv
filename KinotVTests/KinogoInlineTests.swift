@@ -153,6 +153,9 @@ struct InlineChainTests {
 
         #expect(stream.url.absoluteString == expected)
         #expect(stream.audio == 4)
+        // Плеер сверит номер со своим списком дорожек: у этого плейлиста их 8.
+        #expect(stream.audioCount == player.audioNames.count)
+        #expect(stream.audioOption(optionsCount: player.audioNames.count) == 4)
         #expect(stream.headers["Referer"] == "https://api.datavex.ws/")
     }
 

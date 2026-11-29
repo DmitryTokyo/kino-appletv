@@ -58,6 +58,18 @@ struct ResolvedStream {
     /// Номер дорожки звука в мастере HLS, если источник знает её имена.
     /// `nil` — играет та, что помечена в мастере как DEFAULT.
     var audio: Int? = nil
+    /// Сколько дорожек звука было в источнике, когда выбирали `audio`.
+    var audioCount: Int? = nil
+
+    /// Номер дорожки для плеера: только если список дорожек не разъехался.
+    ///
+    /// Номер считается по порядку имён у источника, а плеер нумерует дорожки
+    /// мастера. Список между показом карточки и запуском мог обновиться —
+    /// тогда лучше сыграть дорожку по умолчанию, чем чужую озвучку.
+    func audioOption(optionsCount: Int) -> Int? {
+        guard let audio, let audioCount, audioCount == optionsCount else { return nil }
+        return audio
+    }
 }
 
 protocol VideoSource {

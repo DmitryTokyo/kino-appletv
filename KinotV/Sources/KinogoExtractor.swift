@@ -312,7 +312,8 @@ struct KinogoExtractor {
             return ResolvedStream(
                 url: streamURL,
                 headers: Self.headers(for: playerURL, config: config),
-                audio: Self.audioIndex(trackID, names: player.audioNames)
+                audio: Self.audioIndex(trackID, names: player.audioNames),
+                audioCount: player.audioNames.count
             )
         }
     }
@@ -630,4 +631,20 @@ enum KinogoError: Error {
     case episodeNotFound
     case apiFailed(Int)
     case infoNotFound
+}
+
+extension KinogoError {
+    /// Что сказать человеку вместо имени ошибки: `playlistNotFound` ничего не
+    /// объясняет тому, кто просто хочет посмотреть кино. Подробности остаются
+    /// в `description` — их читает диагностика, а не экран.
+    var userMessage: String {
+        switch self {
+        case .episodeNotFound:
+            return "Эта серия пропала из плейлиста — выбери другую."
+        case .playerIframeNotFound, .playlistNotFound, .playlistEmpty:
+            return "Фильм сейчас недоступен: сайт не отдаёт поток. Попробуй позже."
+        case .malformedURL, .playlistDecodeFailed, .apiFailed, .infoNotFound:
+            return "Сайт ответил не так, как мы ждём. Попробуй ещё раз."
+        }
+    }
 }
