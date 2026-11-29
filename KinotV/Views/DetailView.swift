@@ -149,12 +149,19 @@ struct DetailView: View {
                             } label: {
                                 // Цвет шрифта задаёт tvOS: в фокусе кнопка светлеет
                                 // и текст становится тёмным. Свой `foregroundStyle`
-                                // эту подмену отменял — в фокусе белое на белом.
-                                // Отметку видно по залитой галочке.
-                                Label(
-                                    "Просмотрено",
-                                    systemImage: isWatched ? "checkmark.circle.fill" : "checkmark.circle"
-                                )
+                                // на всей подписи эту подмену отменял — в фокусе
+                                // белое на белом. Поэтому зелёная только галочка,
+                                // а текст остаётся системным: залитая и пустая
+                                // галочка одного цвета читались одинаково.
+                                HStack(spacing: 10) {
+                                    if isWatched {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(.green)
+                                    } else {
+                                        Image(systemName: "checkmark.circle")
+                                    }
+                                    Text("Просмотрено")
+                                }
                             }
                             .buttonStyle(.bordered)
                             // tvOS рисует bordered-кнопку капсулой; остальные
