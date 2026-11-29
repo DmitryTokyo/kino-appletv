@@ -117,6 +117,7 @@ struct EpisodeView: View {
                             if playFailed {
                                 Button("Ещё раз", action: play)
                                     .buttonStyle(.bordered)
+                                    .buttonBorderShape(.roundedRectangle)
                                     .controlSize(.large)
                             }
                         }

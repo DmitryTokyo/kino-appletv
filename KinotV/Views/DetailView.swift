@@ -30,8 +30,6 @@ struct DetailView: View {
     /// Сезон в раскрытом списке.
     @FocusState private var focusedMenuSeason: Int?
     @FocusState private var focusedEpisode: String?
-    /// Кнопка «Все сезоны» в шапке серии: фокус на ней — тоже «ушли в серии».
-    @FocusState private var focusedHeader: Bool
 
     /// Отметка «просмотрено» живёт в UserDefaults, поэтому переживает
     /// переподпись и перезапуск.
@@ -159,6 +157,9 @@ struct DetailView: View {
                                 )
                             }
                             .buttonStyle(.bordered)
+                            // tvOS рисует bordered-кнопку капсулой; остальные
+                            // кнопки в приложении — скруглённые прямоугольники.
+                            .buttonBorderShape(.roundedRectangle)
                             .controlSize(.large)
 
                             if case let .inProgress(progress) = watchStatus {
@@ -176,6 +177,7 @@ struct DetailView: View {
                             if playFailed {
                                 Button("Ещё раз", action: play)
                                     .buttonStyle(.bordered)
+                                    .buttonBorderShape(.roundedRectangle)
                                     .controlSize(.large)
                             }
                         }
@@ -358,25 +360,17 @@ struct DetailView: View {
         .transition(.opacity)
     }
 
-    /// Шапка сетки серий: какой сезон открыт и выход обратно к выпадашке.
+    /// Шапка сетки серий: какой сезон открыт.
     ///
-    /// Прилипает к верху при прокрутке — ради этого она и закреплена. Кнопка
-    /// нужна потому, что на длинном сезоне триггер сезона уже за верхним краем,
-    /// и без неё смена сезона — это несколько нажатий вверх.
+    /// Прилипает к верху при прокрутке — ради этого она и закреплена: на
+    /// длинном сезоне по номеру видно, чьи это серии, даже когда триггер
+    /// сезона уехал за верхний край. Кнопки здесь нет: сезон меняет только
+    /// выпадашка, второе такое же действие путало.
     private func seasonHeader(_ season: Season) -> some View {
         HStack(spacing: 22) {
             Text("Сезон \(season.number) · \(season.episodes.count) серий")
                 .font(.system(size: 22))
                 .foregroundStyle(.white.opacity(0.7))
-
-            Button {
-                openSeasonMenu()
-            } label: {
-                Label("Все сезоны", systemImage: "chevron.up")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .focused($focusedHeader)
 
             Spacer(minLength: 0)
         }
@@ -399,7 +393,6 @@ struct DetailView: View {
     /// tvOS оставляет его на нажатой кнопке, и панель открывается без фокуса.
     private func openSeasonMenu() {
         focusedEpisode = nil
-        focusedHeader = false
         seasonMenuOpen = true
         Task { @MainActor in
             await Task.yield()
