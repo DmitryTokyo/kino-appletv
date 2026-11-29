@@ -30,7 +30,7 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         let controller = AVPlayerViewController()
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         controller.player = player
-        context.coordinator.start(player: player, audio: stream.audio)
+        context.coordinator.start(player: player, stream: stream)
         player.play()
         return controller
     }
@@ -48,9 +48,9 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
             self.onProgress = onProgress
         }
 
-        func start(player: AVPlayer, audio: Int? = nil) {
+        func start(player: AVPlayer, stream: ResolvedStream) {
             self.player = player
-            if let audio { selectAudio(audio, in: player) }
+            if stream.audio != nil { selectAudio(stream, in: player) }
             observer = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 5, preferredTimescale: 600),
                 queue: .main
@@ -71,13 +71,16 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
 
         /// Дорожки звука в мастере HLS идут в том же порядке, что `audio.names`
         /// у источника: имена в мастере технические (`rus0`, `eng7`), индекс —
-        /// единственная связь между ними. Нет группы или индекса — играет
-        /// дорожка по умолчанию, как без выбора.
-        private func selectAudio(_ index: Int, in player: AVPlayer) {
+        /// единственная связь между ними. Проверено 29.11.2026 на живом мастере:
+        /// AVFoundation отдаёт ровно порядок `EXT-X-MEDIA` группы `audio0`.
+        /// Если опций стало другое число, список разъехался — играет дорожка
+        /// по умолчанию, как без выбора.
+        private func selectAudio(_ stream: ResolvedStream, in player: AVPlayer) {
             guard let item = player.currentItem else { return }
             Task { @MainActor in
                 guard let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
-                      group.options.indices.contains(index) else { return }
+                      let index = stream.audioOption(optionsCount: group.options.count)
+                else { return }
                 item.select(group.options[index], in: group)
             }
         }
