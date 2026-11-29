@@ -2,19 +2,19 @@ import Foundation
 
 /// Экстрактор Kinogo: страница фильма → iframe плеера → плейлист → m3u8.
 ///
-/// Цепочка (проверено на живом сайте 2026-11-27):
+/// Цепочка (проверено на живом сайте 2026-11-29). Плееров два, и страница сама
+/// говорит, какой у неё, — перебираем кандидатов из разметки, пока один не ответит:
 ///
-/// 1. `data-src` iframe ведёт на `https://<player>/embed/<vid>/+<токен>`.
-///    Токен в пути обязателен: без него embed отдаёт 404. Он одноразовый —
-///    берём со свежей страницы фильма при каждом resolve.
-/// 2. Embed-страница содержит вызов `Cinemar({...,"file":"#2…"})`.
-///    `file` — не base64: это base64, разрезанный разделителем и завёрнутый
-///    в куски с ротацией и цифрой-указателем в конце каждого куска.
-/// 3. После разрезания и декодирования получается JSON-плейлист озвучек
-///    (у каждой свой `data`), сам поток в нём не лежит.
-/// 4. `POST https://<player>/api/playlist/load` с телом `"<data>"` отдаёт
-///    ссылку на мастер-плейлист HLS. Ссылка живёт недолго (`:2026112707` в
-///    пути — час выдачи), поэтому resolve выполняется перед каждым запуском.
+/// `datavex` (нынешний): `GET https://<player>/embed/movie/<id>` отдаёт вызов
+/// `makePlayer({… playlist:{seasons:[…]}})` — сезоны, серии, звуковые дорожки
+/// и мастер-плейлист HLS каждой серии прямо в странице. Ни токена, ни POST.
+///
+/// `cinemar` (прежний): `data-src` ведёт на `https://<player>/embed/<vid>/+<токен>`
+/// (токен обязателен и одноразовый). Embed отдаёт `Cinemar({… "file":"#2…"})`:
+/// `file` — base64, разрезанный разделителем и завёрнутый в куски с ротацией
+/// и цифрой-указателем в конце. После декода — JSON-плейлист озвучек, у каждой
+/// свой `data`, сам поток в нём не лежит: `POST /api/playlist/load` с телом
+/// `"<data>"` возвращает мастер-плейлист, живущий около часа.
 ///
 /// Домены сайта и плеера приходят из `config/sources.json`, разметка — из
 /// `KinogoRecipe`. Точки поломки перечислены в `docs/kinogo.md`.
@@ -167,18 +167,29 @@ struct KinogoExtractor {
 
     /// Плееры на странице лежат в `data-src` (ленивая загрузка), а не в `src`:
     /// `<iframe data-src="https://<player>/embed/…">` и запасные
-    /// `<li data-provider="N" data-src="…">`. Берём iframe на известном домене
-    /// плеера, иначе — первый не-трейлер.
-    static func playerIframe(in html: String, playerHosts: [String]) -> URL? {
+    /// `<li data-provider="N" data-src="…">`.
+    ///
+    /// Возвращаем все кандидаты по порядку, известные хосты первыми: семейство
+    /// плеера у страниц разное (`cinemar.cc`, `api.datavex.ws`), и живой
+    /// оказывается не всегда первый. Относительные пути — постеры, их отсекаем.
+    static func playerIframes(in html: String, playerHosts: [String]) -> [URL] {
         let urls = matches(in: html, pattern: KinogoRecipe.lazySource)
             .compactMap(URL.init(string:))
-        if let player = urls.first(where: { url in
+            .filter { url in
+                guard let scheme = url.scheme, let host = url.host else { return false }
+                return scheme.hasPrefix("http") && !host.contains(KinogoRecipe.trailerHost)
+            }
+        let known = urls.filter { url in
             guard let host = url.host else { return false }
             return playerHosts.contains { host == $0 || host.hasSuffix(".\($0)") }
-        }) {
-            return player
         }
-        return urls.first { $0.host?.contains(KinogoRecipe.trailerHost) != true }
+        var seen = Set<String>()
+        return (known + urls).filter { seen.insert($0.absoluteString).inserted }
+    }
+
+    /// Первый кандидат. Одна страница — один плеер хватает диагностике.
+    static func playerIframe(in html: String, playerHosts: [String]) -> URL? {
+        playerIframes(in: html, playerHosts: playerHosts).first
     }
 
     /// Один хост: короткая форма для тестов и для вызова без конфига.
@@ -188,57 +199,241 @@ struct KinogoExtractor {
 
     // MARK: - Шаг 3. Плейлист из embed-страницы
 
-    /// Что даёт embed-страница: адрес плеера (токен в пути) и развёрнутый
-    /// список озвучек. Общее для выбора озвучки и для resolve.
-    struct Playlist {
-        let playerURL: URL
-        let tracks: [KinogoTrack]
+    /// Что даёт embed-страница и какого она семейства.
+    ///
+    /// Плееров сейчас два, и они несовместимы: `cinemar` прячет озвучки в
+    /// обфусцированном поле `file` и отдаёт ссылку отдельным POST, `datavex`
+    /// кладёт сезоны и потоки прямо в страницу. Страница сама говорит, какой
+    /// из них у неё, — разбираем по очереди, пока один не ответит.
+    enum Playlist {
+        /// Старый плеер: плоский список озвучек (у сериала — сезон → серия → озвучки).
+        case legacy(playerURL: URL, tracks: [KinogoTrack])
+        /// Новый плеер: сезоны, серии и их мастера HLS уже здесь.
+        case inline(playerURL: URL, player: KinogoInline)
+
+        var playerURL: URL {
+            switch self {
+            case let .legacy(url, _): url
+            case let .inline(url, _): url
+            }
+        }
     }
 
     func playlist(pageURL: URL, baseURL: URL) async throws -> Playlist {
         let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
+        return try await playlist(in: pageHTML, pageURL: pageURL)
+    }
 
-        guard let playerURL = Self.playerIframe(in: pageHTML, playerHosts: config.playerHosts) else {
-            throw KinogoError.playerIframeNotFound
-        }
+    /// Разбор embed-страниц по уже скачанной страницы фильма: `seasons()` не
+    /// ходит за ней дважды.
+    func playlist(in pageHTML: String, pageURL: URL) async throws -> Playlist {
+        let candidates = Self.playerIframes(in: pageHTML, playerHosts: config.playerHosts)
+        guard !candidates.isEmpty else { throw KinogoError.playerIframeNotFound }
 
         let embedHTTP = client.with(headers: ["Referer": pageURL.absoluteString])
-        let embedHTML = try await embedHTTP.string(playerURL)
-
-        guard let blob = Self.playlistBlob(in: embedHTML) else {
-            throw KinogoError.playlistNotFound
+        for playerURL in candidates {
+            // Мёртвый провайдер отвечает 404 — это повод взять следующий, а не упасть.
+            guard let embedHTML = try? await embedHTTP.string(playerURL) else { continue }
+            if let player = KinogoInline.parse(embedHTML) {
+                return .inline(playerURL: playerURL, player: player)
+            }
+            if let blob = Self.playlistBlob(in: embedHTML),
+               let tracks = try? Self.decodePlaylist(blob) {
+                return .legacy(playerURL: playerURL, tracks: tracks)
+            }
         }
-        return Playlist(playerURL: playerURL, tracks: Self.flatten(try Self.decodePlaylist(blob)))
+        throw KinogoError.playlistNotFound
     }
 
     /// Озвучки фильма: то, из чего выбирает человек на странице.
     /// Заголовки чистим от разметки — у части озвучек в `title` лежит флаг
     /// страны (`<img src="/flags/us.png" alt=""> English (Original)`).
     func tracks(pageURL: URL, baseURL: URL) async throws -> [Track] {
-        let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
-        return Self.selectable(playlist.tracks).map {
-            Track(id: $0.id, title: Self.plainText($0.track.title))
+        switch try await playlist(pageURL: pageURL, baseURL: baseURL) {
+        case let .legacy(_, tracks):
+            return Self.selectable(tracks).map {
+                Track(id: $0.id, title: Self.plainText($0.track.title))
+            }
+        case let .inline(_, player):
+            return Self.audioTracks(player.audioNames)
         }
+    }
+
+    /// Дорожки звука нового плеера: id — позиция в мастере HLS, как её ждёт
+    /// `resolve`. Сама дорожка переключается в плеере, а не отдельной ссылкой.
+    static func audioTracks(_ names: [String]) -> [Track] {
+        names.enumerated().map { Track(id: String($0.offset), title: Self.plainText($0.element)) }
+    }
+
+    /// Сезоны сериала. Пусто — фильм или старый плеер: там сезоны лежат в
+    /// дереве озвучек, и разбирать его в сезоны мы не берёмся.
+    func seasons(pageURL: URL, baseURL: URL) async throws -> [Season] {
+        let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
+        guard case let .inline(_, player) = try await playlist(in: pageHTML, pageURL: pageURL),
+              player.isSeries else { return [] }
+        return Self.seasons(from: player, schedule: Self.schedule(in: pageHTML))
     }
 
     /// `trackID` — id озвучки из `tracks()`. `nil` или неизвестный id —
     /// первая озвучка: плейлист мог обновиться между показом списка и запуском.
-    func resolve(pageURL: URL, baseURL: URL, trackID: String? = nil) async throws -> ResolvedStream {
+    /// `episodeID` — id серии из `seasons()` в виде «сезон:серия».
+    func resolve(
+        pageURL: URL,
+        baseURL: URL,
+        trackID: String? = nil,
+        episodeID: String? = nil
+    ) async throws -> ResolvedStream {
         let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
-        let options = Self.selectable(playlist.tracks)
-        guard let picked = options.first(where: { $0.id == trackID }) ?? options.first else {
-            throw KinogoError.playlistEmpty
+
+        switch playlist {
+        case let .legacy(playerURL, tracks):
+            let options = Self.selectable(tracks)
+            guard let picked = options.first(where: { $0.id == trackID }) ?? options.first else {
+                throw KinogoError.playlistEmpty
+            }
+            let stream = try await loadStream(picked.track, playerURL: playerURL)
+            guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
+            return ResolvedStream(url: streamURL, headers: Self.headers(for: playerURL, config: config))
+
+        case let .inline(playerURL, player):
+            let file: String
+            if let episodeID {
+                guard let episode = Self.episode(for: episodeID, in: player),
+                      let hls = episode.hls else { throw KinogoError.episodeNotFound }
+                file = hls
+            } else if let film = player.film {
+                file = film
+            } else if let first = Self.firstEpisode(of: player), let hls = first.hls {
+                file = hls
+            } else {
+                throw KinogoError.playlistEmpty
+            }
+            guard let streamURL = URL(string: file) else { throw KinogoError.malformedURL }
+            return ResolvedStream(
+                url: streamURL,
+                headers: Self.headers(for: playerURL, config: config),
+                audio: Self.audioIndex(trackID, names: player.audioNames)
+            )
         }
+    }
 
-        let stream = try await loadStream(picked.track, playerURL: playlist.playerURL)
-        guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
+    /// CDN отдаёт поток и без Referer, но с ним ведёт себя стабильнее.
+    static func headers(for playerURL: URL, config: SourceConfig) -> [String: String] {
+        let host = playerURL.host ?? config.playerHosts.first ?? ""
+        return ["Referer": "https://\(host)/", "User-Agent": HTTP.defaultUserAgent]
+    }
 
-        // CDN отдаёт поток и без Referer, но с ним ведёт себя стабильнее.
-        let origin = "https://\(playlist.playerURL.host ?? config.playerHosts.first ?? "")/"
-        return ResolvedStream(
-            url: streamURL,
-            headers: ["Referer": origin, "User-Agent": HTTP.defaultUserAgent]
-        )
+    /// Номер дорожки в мастере HLS. Мусор в id (старый список, ручная ссылка) —
+    /// `nil`: играет дорожка по умолчанию, а не случайная.
+    static func audioIndex(_ trackID: String?, names: [String]) -> Int? {
+        guard let trackID, let index = Int(trackID), names.indices.contains(index) else { return nil }
+        return index
+    }
+
+    static func episode(for id: String, in player: KinogoInline) -> KinogoEpisode? {
+        let parts = id.split(separator: ":").compactMap { Int($0) }
+        guard parts.count == 2 else { return nil }
+        return player.episode(season: parts[0], number: parts[1])
+    }
+
+    static func firstEpisode(of player: KinogoInline) -> KinogoEpisode? {
+        player.seasons.sorted { $0.season < $1.season }.first?.episodes.first
+    }
+
+    // MARK: - Сезоны
+
+    /// Что страница говорит о серии: в плеере названия серии нет.
+    struct EpisodeMeta {
+        let title: String?
+        let date: String?
+    }
+
+    /// Плейлист — источник правды о том, что вообще играется. У «Во все
+    /// тяжкие» в 5 сезоне плеер отдаёт 17 серий, а расписание 16 (финал
+    /// склеен), поэтому список серий берём из плеера, а подписи — со страницы.
+    static func seasons(
+        from player: KinogoInline,
+        schedule: [String: EpisodeMeta]
+    ) -> [Season] {
+        player.seasons
+            .sorted { $0.season < $1.season }
+            .map { season in
+                let episodes = season.episodes
+                    .sorted { (Int($0.episode) ?? 0) < (Int($1.episode) ?? 0) }
+                    .map { episode -> Episode in
+                        let number = Int(episode.episode) ?? 0
+                        let meta = schedule["\(season.season):\(number)"]
+                        return Episode(
+                            id: "\(season.season):\(number)",
+                            season: season.season,
+                            number: number,
+                            title: meta?.title,
+                            date: meta?.date,
+                            duration: humanDuration(seconds: episode.duration)
+                        )
+                    }
+                return Season(number: season.season, episodes: episodes)
+            }
+    }
+
+    /// Расписание со страницы сериала: `div.js-series-season` → строки таблицы
+    /// «2 сезон 10 серия | The Queen Is Dead | 21 ноя 2026». Порядок строк —
+    /// от новых к старым, поэтому ключом служит пара чисел, а не позиция.
+    static func schedule(in html: String) -> [String: EpisodeMeta] {
+        var result: [String: EpisodeMeta] = [:]
+        for block in html.components(separatedBy: KinogoRecipe.seasonBlock) {
+            let cells = rows(in: block)
+            for row in cells where row.count >= 3 {
+                guard let key = episodeKey(in: row[0]) else { continue }
+                result[key] = EpisodeMeta(
+                    title: nonEmpty(decodeHTMLEntities(row[1])),
+                    date: nonEmpty(replacingNbsp(row[2]))
+                )
+            }
+        }
+        return result
+    }
+
+    /// «2 сезон 10 серия» → «2:10». Между числом и словом стоит `&nbsp;`.
+    static func episodeKey(in cell: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: KinogoRecipe.seasonNumbers) else { return nil }
+        let text = replacingNbsp(cell)
+        let ns = text as NSString
+        guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: ns.length)),
+              match.numberOfRanges >= 3 else { return nil }
+        return "\(ns.substring(with: match.range(at: 1))):\(ns.substring(with: match.range(at: 2)))"
+    }
+
+    /// Ячейки строк таблицы расписания: серия, название, дата.
+    static func rows(in text: String) -> [[String]] {
+        guard let regex = try? NSRegularExpression(pattern: KinogoRecipe.seasonRow) else { return [] }
+        let ns = text as NSString
+        return regex.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { match in
+            (1..<match.numberOfRanges).map { ns.substring(with: match.range(at: $0)) }
+        }
+    }
+
+    static func nonEmpty(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func replacingNbsp(_ text: String) -> String {
+        text.replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
+    /// 2934 секунды → «48 мин», 5400 → «1 ч 30 мин».
+    static func humanDuration(seconds: Double?) -> String? {
+        guard let seconds, seconds > 0 else { return nil }
+        let total = Int((seconds / 60).rounded())
+        let hours = total / 60
+        let minutes = total % 60
+        switch (hours, minutes) {
+        case let (h, m) where h > 0 && m > 0: return "\(h) ч \(m) мин"
+        case let (h, _) where h > 0: return "\(h) ч"
+        case let (_, m) where m > 0: return "\(m) мин"
+        default: return nil
+        }
     }
 
     /// Плоский список озвучек с устойчивым id: id плеера, а если его нет —
@@ -432,6 +627,7 @@ enum KinogoError: Error {
     case playlistNotFound
     case playlistEmpty
     case playlistDecodeFailed
+    case episodeNotFound
     case apiFailed(Int)
     case infoNotFound
 }

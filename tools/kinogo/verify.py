@@ -67,6 +67,7 @@ def build_probe():
             f"{ROOT}/KinotV/Sources/MovieInfo.swift",
             f"{ROOT}/KinotV/Sources/SourcesConfig.swift",
             f"{ROOT}/KinotV/Sources/KinogoRecipe.swift",
+            f"{ROOT}/KinotV/Sources/KinogoInline.swift",
             f"{ROOT}/KinotV/Sources/KinogoExtractor.swift",
             f"{ROOT}/KinotV/Sources/RecipeCheck.swift",
             f"{ROOT}/tools/kinogo/probe.swift",

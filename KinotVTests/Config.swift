@@ -5,7 +5,7 @@ extension SourceConfig {
     /// конфиг лежит вне git, поэтому тесты собирают его сами.
     static func kinogo(
         baseURL: String = "https://kinogo.ec",
-        playerHost: String = "cinemar.cc"
+        playerHosts: [String] = ["cinemar.cc", "api.datavex.ws"]
     ) -> SourceConfig {
         SourceConfig(
             id: "kinogo",
@@ -13,7 +13,7 @@ extension SourceConfig {
             name: "Kinogo",
             enabled: true,
             baseURLs: [baseURL],
-            playerHosts: [playerHost],
+            playerHosts: playerHosts,
             search: "/?do=search&subaction=search&story={query}",
             playlistAPI: "/api/playlist/load"
         )
