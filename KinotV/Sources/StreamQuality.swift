@@ -1,11 +1,13 @@
 import Foundation
 
-/// Лестница качества в мастер-плейлисте HLS.
+/// Лестница качества в мастер-плейлисте HLS и переписывание адресов.
 ///
 /// AVPlayer сам выбирает вариант по сети и экрану, поэтому на просадке картинка
 /// уходит в 480p и ниже. `floored` оставляет в мастере варианты не ниже 720p:
-/// адаптация продолжается, но не проваливается в мусор. У источника, который
-/// выше 720p не умеет, мастер возвращается как есть — 720p лучше пустоты.
+/// адаптация продолжается, но не проваливается в мусор.
+///
+/// `rewritten` — то же самое, но адрес каждого ресурса задаёт вызывающий:
+/// так локальный прокси подставляет свой `http://127.0.0.1:…`.
 enum StreamQuality {
     struct Variant: Equatable {
         let width: Int
@@ -16,7 +18,7 @@ enum StreamQuality {
 
     /// Минимальная ширина 720p-класса. Кадр у источника обрезан по высоте
     /// (фильм 2.4:1), поэтому 720p там — 1272×530, а не 1280×720: порог по
-    /// ширине с запасом, иначе «720p» выкинуло бы из мастера.
+    /// ширине с запасом, иначе «720p» выкинуло бы из мастера 1272 и 1258.
     static let hdWidth = 1200
 
     /// Варианты мастера в порядке строк. Строки без `RESOLUTION` пропускаем:
@@ -49,41 +51,50 @@ enum StreamQuality {
 
     /// Мастер с вариантами не ниже `minWidth` и абсолютными адресами.
     ///
-    /// Относительный адрес (`./1080.mp4:hls:manifest.m3u8`) после подмены схемы
-    /// поехал бы в схему перехватчика, и AVPlayer просил бы каждый вариант у нас.
-    /// С абсолютными он ходит прямо на CDN, а перехват нужен только для мастера.
-    ///
-    /// Нет ни одного варианта под порог или разбор не сошёлся — возвращаем
-    /// исходный текст: играет то, что дал источник.
+    /// Нет ни одного варианта под порог — остаются все: у источника потолок
+    /// ниже, и лучше 720p, чем пустой плейлист.
     static func floored(_ master: String, minWidth: Int = hdWidth, base: URL) -> String {
-        let expected = variants(in: master).filter { $0.width >= minWidth }.count
-        guard expected > 0 else { return master }
+        rewritten(master, base: base, minWidth: minWidth) { $0.absoluteString }
+    }
 
-        let lines = master.components(separatedBy: .newlines)
+    /// Плейлист с адресами, которые выдаёт `address`, и (для мастера) с
+    /// вариантами не ниже `minWidth`. `minWidth == nil` — оставить все.
+    ///
+    /// Сохраняются все `EXT-X-MEDIA` и атрибуты `AUDIO=`: у datavex звук лежит
+    /// отдельными дорожками, и без них у варианта не будет ни звука, ни выбора.
+    /// Дубли варианта (основной хост и failover) не схлопываются: если один хост
+    /// умрёт, второй продолжит играть.
+    static func rewritten(
+        _ text: String,
+        base: URL,
+        minWidth: Int?,
+        address: (URL) -> String
+    ) -> String {
+        let floor = minWidth ?? 0
+        let keepAll = minWidth == nil || variants(in: text).allSatisfy { $0.width < floor }
+        let lines = text.components(separatedBy: .newlines)
         var output: [String] = []
         var index = 0
-        var kept = 0
         while index < lines.count {
             let line = lines[index]
-            if line.hasPrefix("#EXT-X-MEDIA:") {
-                output.append(absoluteURIs(in: line, base: base))
-                index += 1
-                continue
-            }
             if line.hasPrefix("#EXT-X-STREAM-INF:"), index + 1 < lines.count {
-                if let size = resolution(in: line), size.width >= minWidth {
-                    output.append(line)
-                    output.append(absolute(lines[index + 1].trimmingCharacters(in: .whitespaces), base: base))
-                    kept += 1
+                if keepAll || (resolution(in: line)?.width ?? 0) >= floor {
+                    output.append(rewriteURIs(in: line, base: base, address: address))
+                    output.append(addressString(lines[index + 1], base: base, address: address))
                 }
                 index += 2
                 continue
             }
-            output.append(line)
+            if line.hasPrefix("#") {
+                output.append(rewriteURIs(in: line, base: base, address: address))
+            } else if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                output.append(line)
+            } else {
+                // Строка-адрес: сегмент варианта или что-то, что мы не знаем.
+                output.append(addressString(line, base: base, address: address))
+            }
             index += 1
         }
-        // Разошлось с разбором (например, вариант без URI) — не рискуем плеером.
-        guard kept == expected else { return master }
         return output.joined(separator: "\n")
     }
 
@@ -99,6 +110,37 @@ enum StreamQuality {
         }
     }
 
+    // MARK: - Переписывание
+
+    /// Все `URI="…"` в строке — у `EXT-X-MEDIA` и `EXT-X-MAP` их по одному,
+    /// правило общее. Замена идёт с конца, чтобы смещения не съезжали.
+    private static func rewriteURIs(
+        in line: String,
+        base: URL,
+        address: (URL) -> String
+    ) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"URI="([^"]+)""#) else { return line }
+        let range = NSRange(line.startIndex..., in: line)
+        var result = line
+        for match in regex.matches(in: line, range: range).reversed() {
+            guard let uriRange = Range(match.range(at: 1), in: line),
+                  let wholeRange = Range(match.range, in: result) else { continue }
+            let uri = addressString(String(line[uriRange]), base: base, address: address)
+            result.replaceSubrange(wholeRange, with: "URI=\"\(uri)\"")
+        }
+        return result
+    }
+
+    private static func addressString(
+        _ text: String,
+        base: URL,
+        address: (URL) -> String
+    ) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let url = URL(string: trimmed, relativeTo: base)?.absoluteURL else { return text }
+        return address(url)
+    }
+
     // MARK: - Разбор строк
 
     private static func resolution(in line: String) -> (width: Int, height: Int)? {
@@ -111,24 +153,6 @@ enum StreamQuality {
     private static func bandwidth(in line: String) -> Int {
         guard let numbers = matches(in: line, pattern: #"BANDWIDTH=(\d+)"#), let first = numbers.first else { return 0 }
         return Int(first) ?? 0
-    }
-
-    /// Все `URI="…"` в строке — у `EXT-X-MEDIA` их по одному, но правило общее.
-    private static func absoluteURIs(in line: String, base: URL) -> String {
-        guard let regex = try? NSRegularExpression(pattern: #"URI="([^"]+)""#) else { return line }
-        let range = NSRange(line.startIndex..., in: line)
-        var result = line
-        // С конца, чтобы смещения не съезжали после замены.
-        for match in regex.matches(in: line, range: range).reversed() {
-            guard let uriRange = Range(match.range(at: 1), in: line),
-                  let wholeRange = Range(match.range, in: result) else { continue }
-            result.replaceSubrange(wholeRange, with: "URI=\"\(absolute(String(line[uriRange]), base: base))\"")
-        }
-        return result
-    }
-
-    private static func absolute(_ address: String, base: URL) -> String {
-        URL(string: address, relativeTo: base)?.absoluteURL.absoluteString ?? address
     }
 
     private static func matches(in text: String, pattern: String) -> [String]? {

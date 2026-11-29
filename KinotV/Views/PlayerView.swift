@@ -52,14 +52,11 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
-        // На tvOS нет AVURLAssetHTTPHeaderFieldsKey — заголовки в AVURLAsset не
-        // передать. Проверено 2026-11-28: cinemap отдаёт HLS без Referer, поэтому
-        // обычного AVURLAsset хватает. Если CDN начнёт требовать заголовки —
-        // проксировать поток через AVAssetResourceLoaderDelegate.
-        //
-        // Ассет идёт через лоадер качества: он оставляет в мастере варианты не
-        // ниже 720p, чтобы ABR не проваливался в 480p и ниже.
-        let asset = context.coordinator.loader.asset()
+        // HLS идёт через локальный прокси: CDN отдаёт 410 на сегменты любому,
+        // кроме браузерного, UA. На tvOS заголовки в AVURLAsset не передать
+        // (AVURLAssetHTTPHeaderFieldsKey нет), а сегменты Apple не пускает через
+        // AVAssetResourceLoader (-12881). Прямые ссылки (mp4) играем как есть.
+        let asset = AVURLAsset(url: context.coordinator.playbackURL ?? stream.url)
         let controller = AVPlayerViewController()
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         controller.player = player
@@ -73,9 +70,9 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
     /// Тикающий наблюдатель живёт в координаторе: без него его не снять,
     /// а не снятый наблюдатель ломает плеер при выходе с экрана.
     final class Coordinator {
-        /// Слабая ссылка внутри ассета: без сильной тут делегат умрёт вместе с
-        /// `makeUIViewController`, и плеер не получит мастер.
-        let loader: QualityFloorLoader
+        /// Локальный прокси для HLS: держим, пока жив плеер, — он живёт до
+        /// `deinit` координатора и останавливается там же.
+        let server: LocalStreamServer?
         private let onProgress: ((Double) -> Void)?
         private let onSize: ((CGSize) -> Void)?
         private weak var player: AVPlayer?
@@ -83,7 +80,8 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         private var sizeTimer: Timer?
 
         init(stream: ResolvedStream, onProgress: ((Double) -> Void)?, onSize: ((CGSize) -> Void)?) {
-            self.loader = QualityFloorLoader(realURL: stream.url)
+            let isHLS = stream.url.pathExtension.lowercased() == "m3u8"
+            self.server = isHLS ? LocalStreamServer(remoteURL: stream.url) : nil
             self.onProgress = onProgress
             self.onSize = onSize
         }
@@ -115,7 +113,11 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         deinit {
             if let observer { player?.removeTimeObserver(observer) }
             sizeTimer?.invalidate()
+            server?.stop()
         }
+
+        /// Адрес для AVURLAsset: прокси, если он поднялся, иначе прямой.
+        var playbackURL: URL? { server?.masterURL }
 
         /// Дорожки звука в мастере HLS идут в том же порядке, что `audio.names`
         /// у источника: имена в мастере технические (`rus0`, `eng7`), индекс —

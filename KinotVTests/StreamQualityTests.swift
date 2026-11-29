@@ -66,9 +66,10 @@ final class StreamQualityTests: XCTestCase {
         XCTAssertTrue(floored.contains(#"URI="https://cfnd.example/movies/a/b:1/index-a1.m3u8""#))
     }
 
-    /// Источник ниже порога (только 480p и меньше) — мастер не трогаем:
-    /// играет что есть, а не пустой плейлист.
-    func testMasterBelowFloorIsReturnedUnchanged() {
+    /// Источник ниже порога (только 480p и меньше) — варианты не выбрасываем:
+    /// играет что есть, но адреса всё равно становятся абсолютными, иначе после
+    /// подмены схемы они поехали бы в схему прокси.
+    func testMasterBelowFloorKeepsAllVariants() {
         let master = """
         #EXTM3U
         #EXT-X-STREAM-INF:BANDWIDTH=1328000,RESOLUTION=854x480
@@ -76,7 +77,56 @@ final class StreamQualityTests: XCTestCase {
         #EXT-X-STREAM-INF:BANDWIDTH=406000,RESOLUTION=426x240
         ./240.mp4:hls:manifest.m3u8
         """
-        XCTAssertEqual(StreamQuality.floored(master, base: base), master)
+        let floored = StreamQuality.floored(master, base: base)
+
+        XCTAssertTrue(floored.contains("RESOLUTION=854x480"))
+        XCTAssertTrue(floored.contains("RESOLUTION=426x240"))
+        XCTAssertFalse(floored.contains("./480.mp4"))
+    }
+
+    /// В схеме прокси должны оказаться все адреса: мастер, вариант, звук.
+    /// Иначе сегменты уйдут на CDN напрямую и вернут 410.
+    func testProxiedMasterRoutesEveryAddressThroughProxy() throws {
+        let master = try Fixture.text("master-datavex.m3u8")
+        let proxied = StreamQuality.rewritten(master, base: base, minWidth: 1200) { url in
+            "http://127.0.0.1:9000/r/\(url.absoluteString)"
+        }
+
+        let addresses = proxied.components(separatedBy: .newlines)
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+        XCTAssertEqual(addresses.count, 2)
+        XCTAssertTrue(addresses.allSatisfy { $0.hasPrefix("http://127.0.0.1:9000/r/") })
+
+        let audio = proxied.components(separatedBy: "#EXT-X-MEDIA:").dropFirst()
+        XCTAssertEqual(audio.count, 22)
+        XCTAssertTrue(audio.allSatisfy { $0.contains(#"URI="http://127.0.0.1:9000/r/"#) })
+        XCTAssertFalse(proxied.contains(#"URI="https://"#))
+        XCTAssertFalse(proxied.contains("RESOLUTION=648x270"))
+    }
+
+    /// Плейлист варианта: сегменты тоже через прокси, теги не трогаем.
+    func testProxiedVariantRoutesSegmentsThroughProxy() {
+        let variant = """
+        #EXTM3U
+        #EXT-X-TARGETDURATION:10
+        #EXTINF:10.344,
+        seg-1-v1.ts?a=1&b=2
+        #EXTINF:17.184,
+        seg-2-v1.ts?a=1&b=2
+        #EXT-X-ENDLIST
+        """
+        let proxied = StreamQuality.rewritten(variant, base: base, minWidth: nil) { url in
+            "http://127.0.0.1:9000/r/\(url.absoluteString)"
+        }
+
+        XCTAssertTrue(proxied.contains(
+            "http://127.0.0.1:9000/r/https://cfnd.example/movies/a/b:1/seg-1-v1.ts?a=1&b=2"
+        ))
+        XCTAssertTrue(proxied.contains(
+            "http://127.0.0.1:9000/r/https://cfnd.example/movies/a/b:1/seg-2-v1.ts?a=1&b=2"
+        ))
+        XCTAssertTrue(proxied.contains("#EXT-X-ENDLIST"))
+        XCTAssertTrue(proxied.contains("#EXTINF:10.344,"))
     }
 
     func testLabelUsesWidthNotCroppedHeight() {
