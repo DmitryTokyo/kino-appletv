@@ -14,6 +14,9 @@ struct KinogoInline {
     /// Мастер-плейлист фильма. У сериала его нет — потоки лежат в сериях.
     let film: String?
     let seasons: [KinogoSeason]
+    /// У фильма — дорожки его мастера, у сериала — объединение по всем сериям.
+    /// Выбирать озвучку сериала по этому списку нельзя: у каждой серии свой
+    /// набор и свой порядок, см. `KinogoEpisode.audioNames`.
     let audioNames: [String]
 
     var isSeries: Bool { !seasons.isEmpty }
@@ -32,7 +35,13 @@ struct KinogoInline {
         let film = seasons.isEmpty
             ? HTTP.firstMatch(in: options, pattern: KinogoRecipe.inlineStream, group: 1)
             : nil
-        return KinogoInline(film: film, seasons: seasons, audioNames: Self.audioNames(in: options))
+        return KinogoInline(
+            film: film,
+            seasons: seasons,
+            audioNames: seasons.isEmpty
+                ? Self.audioNames(in: options)
+                : Self.audioNames(from: seasons)
+        )
     }
 
     /// Сезоны — единственный кусок `makePlayer`, который оформлен как JSON.
@@ -48,6 +57,22 @@ struct KinogoInline {
             return []
         }
         return (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
+    }
+
+    /// Объединение озвучек всех серий в порядке сезонов и серий: нужно только
+    /// для подписи «сколько дорожек у источника» и старых экранов. Порядок здесь
+    /// не совпадает с порядком ни одной серии.
+    static func audioNames(from seasons: [KinogoSeason]) -> [String] {
+        var seen = Set<String>()
+        var names: [String] = []
+        for season in seasons.sorted(by: { $0.season < $1.season }) {
+            for episode in season.episodes {
+                for name in episode.audioNames where seen.insert(name).inserted {
+                    names.append(name)
+                }
+            }
+        }
+        return names
     }
 
     // MARK: - Кусок JS-объекта
@@ -103,4 +128,16 @@ struct KinogoEpisode: Decodable {
     let id: Int?
     let hls: String?
     let duration: Double?
+    /// Озвучки именно этой серии: набор и порядок у серий разные, поэтому
+    /// выбирать дорожку «номером в общем списке» нельзя.
+    var audio: KinogoAudio? = nil
+
+    var audioNames: [String] { audio?.names ?? [] }
+}
+
+/// Дорожки звука серии. `names` — человеческие названия в порядке мастер-плейлиста;
+/// `order` — карта в номера дорожек мастера, сейчас всегда `[0, 1, 2, …]`.
+struct KinogoAudio: Decodable {
+    let names: [String]
+    let order: [Int]?
 }
