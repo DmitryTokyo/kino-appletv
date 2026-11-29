@@ -43,6 +43,30 @@ enum KinogoRecipe {
     /// Трейлер идёт первым в разметке — его пропускаем.
     static let trailerHost = "youtube"
 
+    // MARK: - Расписание сериала на странице
+
+    /// Блок сезона в расписании: `<div class="js-series-season …>`.
+    static let seasonBlock = #"class="js-series-season""#
+    /// Строка расписания: серия, название, дата.
+    static let seasonRow = #"<tr[^>]*><td>([^<]+)</td><td>([^<]*)</td><td>([^<]*)</td>"#
+    /// Номер сезона и серии в ячейке: «2 сезон 10 серия» (разделитель — `&nbsp;`).
+    static let seasonNumbers = #"(\d+)[^0-9]+сезон[^0-9]+(\d+)[^0-9]+серия"#
+
+    // MARK: - Плеер datavex (пришёл на смену cinemar в ноябре 2026)
+
+    /// Вызов плеера на embed-странице: `<script data-name="mk">makePlayer({…})`.
+    ///
+    /// Это JS-объект, а не JSON: ключи без кавычек, внутри бывают функции.
+    /// Поэтому целиком его не разбираем — берём по кускам (`seasons`, `hls`).
+    static let inlinePlayer = #"(?s)<script data-name="mk">(.*?)</script>"#
+    static let inlineScript = "data-name=\"mk\""
+    /// Сезоны сериала: `<пробелы>seasons: [` — дальше валидный JSON-массив.
+    static let inlineSeasons = "seasons: "
+    /// Ссылка фильма на мастер-плейлист: `hls: "https://…/master.m3u8?…"`.
+    static let inlineStream = #"hls:\s*"(https?://[^"]+)""#
+    /// Имена звуковых дорожек: `"audio":{"names":[…]}` у серии и у фильма.
+    static let inlineAudio = #""names":\s*(\[[^\]]*\])"#
+
     // MARK: - Обфускация плейлиста
 
     /// Вызов плеера на embed-странице: `Cinemar({… "file":"#2…"})`.

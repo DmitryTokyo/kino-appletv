@@ -38,17 +38,22 @@ final class KinogoSource: VideoSource {
         return []
     }
 
-    func resolve(_ movie: Movie, track: Track?) async throws -> ResolvedStream {
+    func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream {
         // Адрес страницы уже содержит живое зеркало — берём origin оттуда.
         try await extractor.resolve(
             pageURL: movie.pageURL,
             baseURL: movie.pageURL.origin,
-            trackID: track?.id
+            trackID: track?.id,
+            episodeID: episode?.id
         )
     }
 
     func tracks(_ movie: Movie) async throws -> [Track] {
         try await extractor.tracks(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
+    }
+
+    func seasons(_ movie: Movie) async throws -> [Season] {
+        try await extractor.seasons(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
     }
 
     func info(_ movie: Movie) async throws -> MovieInfo? {

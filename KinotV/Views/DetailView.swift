@@ -12,8 +12,18 @@ struct DetailView: View {
     @State private var info: MovieInfo?
     @State private var tracks: [Track] = []
     @State private var selectedTrack: Track?
+    @State private var seasons: [Season] = []
+    /// Выбранный сезон. Храним номер, а не сезон: список сезонов перезагружается,
+    /// и копия структуры устарела бы молча.
+    @State private var seasonNumber: Int?
+    @State private var episode: Episode?
     @State private var status = ""
     @State private var stream: ResolvedStream?
+
+    @FocusState private var focusedSeason: Int?
+    @FocusState private var focusedEpisode: String?
+    /// Кнопка «Все сезоны» в шапке серии: фокус на ней — тоже «ушли в серии».
+    @FocusState private var focusedHeader: Bool
 
     /// Отметка «просмотрено» живёт в UserDefaults, поэтому переживает
     /// переподпись и перезапуск.
@@ -97,6 +107,12 @@ struct DetailView: View {
                                 .lineLimit(2)
                                 .frame(maxWidth: 980, alignment: .leading)
                                 .padding(.top, 24)
+                        }
+
+                        if !seasons.isEmpty {
+                            series
+                                .frame(maxWidth: 1560, alignment: .leading)
+                                .padding(.top, 34)
                         }
 
                         if tracks.count > 1 {
@@ -199,6 +215,141 @@ struct DetailView: View {
         }
     }
 
+    // MARK: - Сезоны и серии
+
+    /// Два уровня внутри карточки: лента сезонов, под ней — серии выбранного.
+    ///
+    /// Своих обложек у сезонов и серий на сайте нет, поэтому не выдумываем их:
+    /// сезон подписан поверх постера фильма, серия — номером на заглушке.
+    /// Фокус на сезоне сразу переключает серии: отдельного «войти» не нужно.
+    ///
+    /// Вопрос «к какому сезону эти серии» решает шапка серии: она приклеена
+    /// к верху, пока листаешь сетку. На 20 сериях это четыре ряда, и вместе с
+    /// лентой сезонов обычный заголовок ушёл бы за верх.
+    private var series: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Сезоны")
+                .font(.system(size: 22))
+                .foregroundStyle(.white.opacity(0.45))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 22) {
+                    ForEach(seasons) { season in
+                        SeasonCard(
+                            season: season,
+                            posterURL: posterURL,
+                            isFocused: focusedSeason == season.number,
+                            isSelected: seasonNumber == season.number,
+                            // Фокус ушёл в серии: невыбранные сезоны гасим, чтобы
+                            // выбранный читался как ответ, а не как украшение.
+                            isQuieted: gridHasFocus && seasonNumber != season.number
+                        ) {
+                            seasonNumber = season.number
+                            episode = season.episodes.first
+                        }
+                        .focused($focusedSeason, equals: season.number)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 10)
+            }
+            .focusSection()
+            .scrollClipDisabled()
+
+            if let current = currentSeason {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Section {
+                        LazyVGrid(columns: episodeColumns, alignment: .leading, spacing: 26) {
+                            ForEach(current.episodes) { item in
+                                EpisodeCard(episode: item, isFocused: focusedEpisode == item.id) {
+                                    self.episode = item
+                                }
+                                .focused($focusedEpisode, equals: item.id)
+                            }
+                        }
+                        .padding(.top, 16)
+                        .padding(.bottom, 6)
+                    } header: {
+                        seasonHeader(current)
+                    }
+                }
+            }
+        }
+        .onChange(of: focusedSeason) { _, number in
+            // Сезон под фокусом становится выбранным: не нужно нажимать дважды.
+            guard let number, number != seasonNumber, let season = seasons.first(where: { $0.number == number }) else { return }
+            seasonNumber = number
+            episode = season.episodes.first
+        }
+        .onChange(of: focusedEpisode) { _, id in
+            guard let id, let found = currentSeason?.episodes.first(where: { $0.id == id }) else { return }
+            episode = found
+        }
+    }
+
+    /// Фокус в блоке серий: сетка или кнопка в её шапке.
+    private var gridHasFocus: Bool { focusedEpisode != nil || focusedHeader }
+
+    /// Шапка сетки серий: какой сезон открыт и выход обратно в ленту.
+    ///
+    /// Прилипает к верху при прокрутке — ради этого она и закреплена. Кнопка
+    /// нужна потому, что на длинном сезоне лента сезонов уже за верхним краем,
+    /// и без неё смена сезона — это несколько нажатий вверх.
+    private func seasonHeader(_ season: Season) -> some View {
+        HStack(spacing: 22) {
+            Text("Сезон \(season.number) · \(season.episodes.count) серий")
+                .font(.system(size: 22))
+                .foregroundStyle(.white.opacity(0.7))
+
+            Button {
+                showSeasons(season.number)
+            } label: {
+                Label("Все сезоны", systemImage: "chevron.up")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .focused($focusedHeader)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Фон обязателен: под приклеенной шапкой прокручиваются карточки.
+        .background {
+            Color.black.opacity(0.72)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(.white.opacity(0.08))
+                        .frame(height: 1)
+                }
+        }
+    }
+
+    /// Возвращает фокус в ленту сезонов.
+    ///
+    /// Сброс и установку разводим по тикам: в одном tvOS оставляет фокус на
+    /// нажатой кнопке, и лента его не получает.
+    private func showSeasons(_ number: Int) {
+        focusedEpisode = nil
+        focusedHeader = false
+        Task { @MainActor in
+            await Task.yield()
+            focusedSeason = number
+        }
+    }
+
+    private var currentSeason: Season? {
+        guard let seasonNumber else { return seasons.first }
+        return seasons.first { $0.number == seasonNumber } ?? seasons.first
+    }
+
+    private var episodeColumns: [GridItem] {
+        // Пять, а не шесть: справа от постера остаётся 1356 pt (1920 − 2×80 −
+        // 340 − 64), а шесть карточек по 240 pt со спаями дают 1560 — шестая
+        // обрезалась краем. Пять (1296 pt) влезают ровно.
+        Array(repeating: GridItem(.fixed(EpisodeCard.width), spacing: 24, alignment: .top), count: 5)
+    }
+
     // MARK: - Текст
 
     /// «2026 · США · 1 ч 45 мин».
@@ -243,6 +394,7 @@ struct DetailView: View {
         // Карточка и озвучки — параллельно: это два независимых похода на сайт.
         async let infoRequest = source.info(movie)
         async let tracksRequest = source.tracks(movie)
+        async let seasonsRequest = source.seasons(movie)
 
         do {
             info = try await infoRequest
@@ -254,6 +406,11 @@ struct DetailView: View {
         // Озвучки необязательны: без них страница работает, просто без выбора.
         tracks = (try? await tracksRequest) ?? []
         selectedTrack = tracks.first
+
+        // Сезоны есть только у сериалов; фильм просто не покажет этот блок.
+        seasons = (try? await seasonsRequest) ?? []
+        seasonNumber = seasons.first?.number
+        episode = seasons.first?.episodes.first
     }
 
     private func play() {
@@ -264,12 +421,150 @@ struct DetailView: View {
         Task {
             status = "Готовлю поток…"
             do {
-                stream = try await source.resolve(movie, track: selectedTrack)
+                stream = try await source.resolve(movie, track: selectedTrack, episode: episode)
                 status = ""
             } catch {
                 status = "Поток не нашёлся: \(error)"
             }
         }
+    }
+}
+
+/// Сезон на карточке фильма: постер фильма под затемнением и номер сезона.
+/// Своей обложки у сезона нет, а общий постер держит связь с карточкой.
+///
+/// Выбранный сезон и сезон в фокусе — разные вещи: фокус уходит в сетку, а
+/// выбранный остаётся подсвеченным, иначе непонятно, чьи серии открыты.
+private struct SeasonCard: View {
+    static let width: CGFloat = 180
+    static let height: CGFloat = 270
+
+    let season: Season
+    let posterURL: URL?
+    let isFocused: Bool
+    /// Серии этого сезона открыты под лентой.
+    let isSelected: Bool
+    /// Фокус в серии: невыбранные сезоны гаснут.
+    let isQuieted: Bool
+    let action: () -> Void
+
+    /// Затемнение постера: в фокусе просветляем, у выбранного держим чуть
+    /// светлее остальных — по яркости и читается выбор.
+    private var scrim: Double {
+        if isFocused { return 0.3 }
+        return isSelected ? 0.38 : 0.62
+    }
+
+    private var rimOpacity: Double {
+        if isFocused { return 0.85 }
+        return isSelected ? 0.55 : 0.14
+    }
+
+    private var rimWidth: CGFloat {
+        if isFocused { return 3 }
+        return isSelected ? 2 : 1
+    }
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if let posterURL {
+                    AsyncImage(url: posterURL) { phase in
+                        if case .success(let image) = phase {
+                            image.resizable().scaledToFill()
+                        } else {
+                            Color.white.opacity(0.06)
+                        }
+                    }
+                } else {
+                    Color.white.opacity(0.08)
+                }
+
+                Color.black.opacity(scrim)
+
+                VStack(spacing: 8) {
+                    Text("Сезон \(season.number)")
+                        .font(.system(size: 32, weight: .bold))
+                    Text("\(season.episodes.count) серий")
+                        .font(.system(size: 20))
+                        .foregroundStyle(.white.opacity(0.72))
+                }
+            }
+            .frame(width: Self.width, height: Self.height)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(.white.opacity(rimOpacity), lineWidth: rimWidth)
+            }
+            // Масштаб — только у фокуса: иначе выбор и фокус не различить.
+            .scaleEffect(isFocused ? 1.05 : 1)
+            .opacity(isQuieted ? 0.4 : 1)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+            .animation(.easeOut(duration: 0.15), value: isQuieted)
+        }
+        .buttonStyle(.plain)
+        .hoverEffectDisabled()
+        .focusEffectDisabled()
+        .frame(width: Self.width)
+    }
+}
+
+/// Серия на карточке фильма: заглушка с номером, без постера.
+private struct EpisodeCard: View {
+    static let width: CGFloat = 240
+
+    let episode: Episode
+    let isFocused: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 10)
+                        .fill(.white.opacity(isFocused ? 0.2 : 0.08))
+
+                    HStack(spacing: 16) {
+                        Text("\(episode.number)")
+                            .font(.system(size: 56, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .frame(minWidth: 54, alignment: .trailing)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Серия \(episode.number)")
+                                .font(.system(size: 21))
+                            if let duration = episode.duration {
+                                Text(duration)
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(.white.opacity(0.6))
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .frame(width: Self.width, height: 124)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(
+                            .white.opacity(isFocused ? 0.85 : 0.1),
+                            lineWidth: isFocused ? 3 : 1
+                        )
+                }
+
+                Text(episode.title ?? "Серия \(episode.number)")
+                    .font(.system(size: 20))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .foregroundStyle(.white.opacity(isFocused ? 0.95 : 0.6))
+            }
+            .frame(width: Self.width, alignment: .leading)
+            .scaleEffect(isFocused ? 1.04 : 1)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+        }
+        .buttonStyle(.plain)
+        .hoverEffectDisabled()
+        .focusEffectDisabled()
+        .frame(width: Self.width)
     }
 }
 

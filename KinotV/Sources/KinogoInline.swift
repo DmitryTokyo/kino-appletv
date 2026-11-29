@@ -1,0 +1,106 @@
+import Foundation
+
+/// Плеер `datavex`: всё, что нужно для запуска, лежит в самой embed-странице.
+///
+/// Сменил `cinemar` в ноябре 2026. Прошлый плеер прятал плейлист в
+/// обфусцированном поле `file` и отдавал ссылку отдельным POST; этот отдаёт
+/// вызов `makePlayer({…})`, где сразу лежат сезоны, серии и их мастера HLS.
+/// Плата — размер: у «Во все тяжкие» (5 сезонов, 63 серии) страница 143 КБ.
+///
+/// `makePlayer` — JS, а не JSON (ключи без кавычек, внутри функции), поэтому
+/// объект не декодируется целиком: берём из него три куска — `seasons` (там
+/// валидный JSON), `hls` и имена звуковых дорожек.
+struct KinogoInline {
+    /// Мастер-плейлист фильма. У сериала его нет — потоки лежат в сериях.
+    let film: String?
+    let seasons: [KinogoSeason]
+    let audioNames: [String]
+
+    var isSeries: Bool { !seasons.isEmpty }
+
+    func episode(season: Int, number: Int) -> KinogoEpisode? {
+        seasons.first { $0.season == season }?
+            .episodes.first { Int($0.episode) == number }
+    }
+
+    /// `nil` — страница не от этого плеера: у неё нет вызова `makePlayer`.
+    static func parse(_ html: String) -> KinogoInline? {
+        guard let options = HTTP.firstMatch(in: html, pattern: KinogoRecipe.inlinePlayer, group: 1) else {
+            return nil
+        }
+        let seasons = Self.seasons(in: options)
+        let film = seasons.isEmpty
+            ? HTTP.firstMatch(in: options, pattern: KinogoRecipe.inlineStream, group: 1)
+            : nil
+        return KinogoInline(film: film, seasons: seasons, audioNames: Self.audioNames(in: options))
+    }
+
+    /// Сезоны — единственный кусок `makePlayer`, который оформлен как JSON.
+    static func seasons(in options: String) -> [KinogoSeason] {
+        guard let json = jsonArray(after: KinogoRecipe.inlineSeasons, in: options) else { return [] }
+        return (try? JSONDecoder().decode([KinogoSeason].self, from: Data(json.utf8))) ?? []
+    }
+
+    /// Звуковые дорожки мастера идут строками без подписей (`rus0`, `eng7`),
+    /// человеческие названия — только здесь, в том же порядке.
+    static func audioNames(in options: String) -> [String] {
+        guard let json = HTTP.firstMatch(in: options, pattern: KinogoRecipe.inlineAudio, group: 1) else {
+            return []
+        }
+        return (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
+    }
+
+    // MARK: - Кусок JS-объекта
+
+    /// Срез от `[` после ключа до парной `]`: скобки внутри строк не считаются.
+    ///
+    /// Нужен потому, что регуляркой массив объектов не вырезать, а разбирать
+    /// весь JS-объект — свой парсер ради трёх полей.
+    static func jsonArray(after key: String, in text: String) -> String? {
+        guard let keyRange = text.range(of: key) else { return nil }
+        let rest = text[keyRange.upperBound...]
+        guard let start = rest.firstIndex(of: "[") else { return nil }
+
+        var depth = 0
+        var isString = false
+        var isEscaped = false
+        var index = start
+        while index < rest.endIndex {
+            let char = rest[index]
+            if isString {
+                if isEscaped {
+                    isEscaped = false
+                } else if char == #"\"# {
+                    isEscaped = true
+                } else if char == #"""# {
+                    isString = false
+                }
+            } else if char == #"""# {
+                isString = true
+            } else if char == "[" {
+                depth += 1
+            } else if char == "]" {
+                depth -= 1
+                if depth == 0 { return String(rest[start...index]) }
+            }
+            index = rest.index(after: index)
+        }
+        return nil
+    }
+}
+
+/// Сезон в плейлисте плеера. Порядок сезонов там произвольный (у «Во все
+/// тяжкие» приходит `[1, 4, 3, 5, 2]`) — сортирует экстрактор.
+struct KinogoSeason: Decodable {
+    let season: Int
+    let episodes: [KinogoEpisode]
+}
+
+/// Серия в плейлисте плеера. `episode` — строка («1»), `id` — номер в базе
+/// плеера, `duration` — секунды. Названия серии здесь нет.
+struct KinogoEpisode: Decodable {
+    let episode: String
+    let id: Int?
+    let hls: String?
+    let duration: Double?
+}

@@ -89,10 +89,11 @@ struct RecipeCheck {
 
         // 3. Страница: плеер
         started = Date()
-        guard let playerURL = KinogoExtractor.playerIframe(in: pageHTML, playerHosts: config.playerHosts) else {
+        let players = KinogoExtractor.playerIframes(in: pageHTML, playerHosts: config.playerHosts)
+        guard let playerURL = players.first else {
             return builder.failed(3, "нет data-src с известным хостом плеера", started)
         }
-        builder.ok(3, "\(playerURL.host ?? "?")\(playerURL.path.prefix(40))", started)
+        builder.ok(3, "\(playerURL.host ?? "?")\(playerURL.path.prefix(40)), кандидатов \(players.count)", started)
 
         // 4. Карточка: описание — отдельный шаг, чтобы отличать «пропало описание»
         // от «не грузится фильм».
@@ -108,47 +109,59 @@ struct RecipeCheck {
             return builder.failed(4, "JSON-LD не разобрался: \(error)", started)
         }
 
-        // 5. Плеер: HTTP
+        // 5. Плеер: HTTP — перебор кандидатов, живой может быть не первым.
         started = Date()
-        let embedHTML: String
+        let playlist: KinogoExtractor.Playlist
         do {
-            let embedHTTP = HTTP(headers: ["Referer": movie.pageURL.absoluteString])
-            embedHTML = try await embedHTTP.string(playerURL)
+            playlist = try await extractor.playlist(in: pageHTML, pageURL: movie.pageURL)
         } catch {
-            return builder.failed(5, "\(error)", started)
+            return builder.failed(5, "embed не разобрался: \(error)", started)
         }
-        builder.ok(5, "\(embedHTML.utf8.count) байт", started)
+        builder.ok(5, "ответил \(playlist.playerURL.host ?? "?")", started)
 
-        // 6. Плеер: плейлист
+        // 6. Плеер: плейлист — у семейств плееров он в разном виде.
         started = Date()
-        guard let blob = HTTP.firstMatch(in: embedHTML, pattern: KinogoRecipe.playerBlob, group: 1) else {
-            return builder.failed(6, "нет поля file с маркером \(KinogoRecipe.blobPrefix)", started)
+        let tracks: [KinogoTrack]
+        switch playlist {
+        case let .inline(_, inline):
+            tracks = []
+            let series = inline.seasons.count
+            let episodes = inline.seasons.reduce(0) { $0 + $1.episodes.count }
+            builder.ok(
+                6,
+                series > 0
+                    ? "datavex: сезонов \(series), серий \(episodes)"
+                    : "datavex: фильм, дорожек звука \(inline.audioNames.count)",
+                started
+            )
+        case let .legacy(_, legacy):
+            tracks = legacy
+            guard let track = tracks.first else {
+                return builder.failed(6, "плейлист пустой", started)
+            }
+            builder.ok(6, "cinemar: \(tracks.count) дорожек, первая: \(track.title)", started)
         }
-        builder.ok(6, "блоб \(blob.count) симв.", started)
 
         // 7. Плейлист: декод
         started = Date()
-        let tracks: [KinogoTrack]
-        do {
-            tracks = try KinogoExtractor.decodePlaylist(blob)
-        } catch {
-            return builder.failed(7, "\(error)", started)
+        switch playlist {
+        case .inline:
+            builder.skip(7, "плеер datavex: плейлист лежит в открытом виде", started)
+        case .legacy:
+            builder.ok(7, "\(tracks.count) дорожек", started)
         }
-        guard let track = tracks.first else {
-            return builder.failed(7, "плейлист пустой", started)
-        }
-        builder.ok(7, "\(tracks.count) дорожек, первая: \(track.title)", started)
 
-        // 8. API: мастер-плейлист
+        // 8. Мастер-плейлист: у datavex он уже в embed, у cinemar — за POST.
         started = Date()
-        let stream: KinogoStream
+        let masterURL: URL
         do {
-            stream = try await extractor.loadStream(track, playerURL: playerURL)
+            let file = try await master(for: playlist, using: extractor)
+            guard let url = URL(string: file) else {
+                return builder.failed(8, "ссылка не URL: \(file.prefix(60))", started)
+            }
+            masterURL = url
         } catch {
             return builder.failed(8, "\(error)", started)
-        }
-        guard let masterURL = URL(string: stream.file) else {
-            return builder.failed(8, "file не URL: \(stream.file.prefix(60))", started)
         }
         builder.masterURL = masterURL
         builder.ok(8, "\(masterURL.host ?? "?")\(masterURL.path.prefix(40))", started)
@@ -173,6 +186,22 @@ struct RecipeCheck {
         return builder.report
     }
 
+    /// Мастер-плейлист, за которым шаг 9 идёт в ffprobe: у сериала на datavex —
+    /// первая серия, у cinemar — POST за первой озвучкой.
+    private func master(for playlist: KinogoExtractor.Playlist, using extractor: KinogoExtractor) async throws -> String {
+        switch playlist {
+        case let .inline(_, inline):
+            if let film = inline.film { return film }
+            guard let hls = KinogoExtractor.firstEpisode(of: inline)?.hls else {
+                throw KinogoError.playlistEmpty
+            }
+            return hls
+        case let .legacy(playerURL, tracks):
+            guard let track = tracks.first else { throw KinogoError.playlistEmpty }
+            return try await extractor.loadStream(track, playerURL: playerURL).file
+        }
+    }
+
     /// Собирает шаги по порядку и помечает оставшиеся «не дошло» после падения.
     private struct Builder {
         let order: [(id: String, name: String)]
@@ -183,6 +212,11 @@ struct RecipeCheck {
 
         mutating func ok(_ index: Int, _ detail: String, _ since: Date) {
             add(index, .ok, detail, since)
+        }
+
+        /// Шаг не нужен этому плееру — это не ошибка и не «не дошло».
+        mutating func skip(_ index: Int, _ detail: String, _ since: Date) {
+            add(index, .skipped, detail, since)
         }
 
         mutating func failed(_ index: Int, _ detail: String, _ since: Date) -> RecipeReport {

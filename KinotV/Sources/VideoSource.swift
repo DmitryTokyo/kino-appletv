@@ -20,6 +20,34 @@ struct Track: Identifiable, Hashable {
     let title: String
 }
 
+/// Сезон сериала: номер и серии по порядку.
+///
+/// Сезон — не запись в плейлисте, а группировка: у источника серии лежат
+/// плоским списком, а человек ищет их «второй сезон, пятая серия».
+struct Season: Identifiable, Hashable {
+    let number: Int
+    let episodes: [Episode]
+
+    var id: Int { number }
+}
+
+/// Серия: то, что видно на карточке и уходит в `resolve`.
+///
+/// Потока здесь нет намеренно: ссылки на HLS короткоживущие, их берём заново
+/// перед каждым запуском (решение 4 в `AGENTS.md`).
+struct Episode: Identifiable, Hashable {
+    /// Opaque id источника — уходит в `resolve` без разбора.
+    let id: String
+    let season: Int
+    let number: Int
+    /// Название серии со страницы; у плеера его нет — там «2 сезон 1 серия».
+    let title: String?
+    /// Дата выхода со страницы: «21 ноя 2026».
+    let date: String?
+    /// Готовое «48 мин», если источник отдал длительность.
+    let duration: String?
+}
+
 struct ResolvedStream {
     /// m3u8 или mp4 — то, что играет AVPlayer.
     let url: URL
@@ -27,6 +55,9 @@ struct ResolvedStream {
     /// Передаются в AVURLAsset через AVURLAssetHTTPHeadersKey.
     let headers: [String: String]
     var qualities: [String] = []
+    /// Номер дорожки звука в мастере HLS, если источник знает её имена.
+    /// `nil` — играет та, что помечена в мастере как DEFAULT.
+    var audio: Int? = nil
 }
 
 protocol VideoSource {
@@ -34,8 +65,11 @@ protocol VideoSource {
     func search(_ query: String) async throws -> [Movie]
     /// Озвучки фильма. Пусто — у источника нет выбора (прямая ссылка).
     func tracks(_ movie: Movie) async throws -> [Track]
-    /// Поток выбранной озвучки; `nil` — первая из плейлиста.
-    func resolve(_ movie: Movie, track: Track?) async throws -> ResolvedStream
+    /// Сезоны сериала. Пусто — это фильм или источник не делит на сезоны.
+    func seasons(_ movie: Movie) async throws -> [Season]
+    /// Поток серии и/или выбранной озвучки; `nil` — то, что источник считает
+    /// первым: у фильма первая озвучка, у сериала первая серия.
+    func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream
     /// Карточка фильма для внутренней страницы. Источники без неё (прямая
     /// ссылка) возвращают nil — страница тогда показывает только название.
     func info(_ movie: Movie) async throws -> MovieInfo?
@@ -44,7 +78,10 @@ protocol VideoSource {
 extension VideoSource {
     func info(_ movie: Movie) async throws -> MovieInfo? { nil }
     func tracks(_ movie: Movie) async throws -> [Track] { [] }
+    func seasons(_ movie: Movie) async throws -> [Season] { [] }
+
+    /// Самый частый вызов: играем то, что источник считает первым.
     func resolve(_ movie: Movie) async throws -> ResolvedStream {
-        try await resolve(movie, track: nil)
+        try await resolve(movie, track: nil, episode: nil)
     }
 }

@@ -65,6 +65,7 @@ targets:
       - KinotV/Sources/GistWatch.swift
       - KinotV/Sources/SourcesConfig.swift
       - KinotV/Sources/KinogoRecipe.swift
+      - KinotV/Sources/KinogoInline.swift
       - KinotV/Sources/KinogoExtractor.swift
       - KinotV/Sources/DirectSource.swift
     settings:

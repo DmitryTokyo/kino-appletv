@@ -30,7 +30,7 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         let controller = AVPlayerViewController()
         let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         controller.player = player
-        context.coordinator.start(player: player)
+        context.coordinator.start(player: player, audio: stream.audio)
         player.play()
         return controller
     }
@@ -48,8 +48,9 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
             self.onProgress = onProgress
         }
 
-        func start(player: AVPlayer) {
+        func start(player: AVPlayer, audio: Int? = nil) {
             self.player = player
+            if let audio { selectAudio(audio, in: player) }
             observer = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 5, preferredTimescale: 600),
                 queue: .main
@@ -66,6 +67,19 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
 
         deinit {
             if let observer { player?.removeTimeObserver(observer) }
+        }
+
+        /// Дорожки звука в мастере HLS идут в том же порядке, что `audio.names`
+        /// у источника: имена в мастере технические (`rus0`, `eng7`), индекс —
+        /// единственная связь между ними. Нет группы или индекса — играет
+        /// дорожка по умолчанию, как без выбора.
+        private func selectAudio(_ index: Int, in player: AVPlayer) {
+            guard let item = player.currentItem else { return }
+            Task { @MainActor in
+                guard let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
+                      group.options.indices.contains(index) else { return }
+                item.select(group.options[index], in: group)
+            }
         }
     }
 }
