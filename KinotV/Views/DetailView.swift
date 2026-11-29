@@ -16,8 +16,11 @@ struct DetailView: View {
     /// Выбранный сезон. Храним номер, а не сезон: список сезонов перезагружается,
     /// и копия структуры устарела бы молча.
     @State private var seasonNumber: Int?
-    @State private var episode: Episode?
+    /// Серия, открытая на своём экране.
+    @State private var openedEpisode: Episode?
     @State private var status = ""
+    /// Поток не открылся: рядом со статусом появляется «Ещё раз».
+    @State private var playFailed = false
     @State private var stream: ResolvedStream?
 
     @FocusState private var focusedSeason: Int?
@@ -44,7 +47,7 @@ struct DetailView: View {
 
             ScrollView {
                 HStack(alignment: .top, spacing: 64) {
-                    PosterImage(url: posterURL)
+                    CardPoster(url: posterURL)
                         .frame(width: 340, height: 510)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         .overlay {
@@ -115,56 +118,28 @@ struct DetailView: View {
                                 .padding(.top, 34)
                         }
 
-                        if tracks.count > 1 {
-                            // Озвучек бывает 10+, и каждая отдельной кнопкой
-                            // раздувала страницу. Меню: одна плашка с выбранной,
-                            // остальные открываются списком по нажатию.
+                        if tracks.count > 1 && seasons.isEmpty {
                             HStack(spacing: 18) {
                                 Text("Озвучка")
                                     .font(.system(size: 22))
                                     .foregroundStyle(.white.opacity(0.45))
 
-                                Menu {
-                                    ForEach(tracks) { track in
-                                        Button {
-                                            selectedTrack = track
-                                        } label: {
-                                            if track == selectedTrack {
-                                                Label(track.title, systemImage: "checkmark")
-                                            } else {
-                                                Text(track.title)
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    // Плашку вокруг Menu tvOS рисует сама, вместе с
-                                    // фокусом. Своя заливка внутри давала вторую
-                                    // капсулу — «ободок» в кнопке, поэтому её нет.
-                                    HStack(spacing: 12) {
-                                        // Без `frame(maxWidth:)`: иначе плашка
-                                        // растягивается на всю ширину и висит
-                                        // пустотой после короткого названия.
-                                        Text(selectedTrack?.title ?? "Выбрать")
-                                            .font(.system(size: 24))
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                        Image(systemName: "chevron.down")
-                                            .font(.system(size: 17, weight: .semibold))
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("Озвучка")
+                                TrackMenu(tracks: tracks, selection: $selectedTrack)
                             }
                             .frame(maxWidth: 980, alignment: .leading)
                             .padding(.top, 26)
                         }
 
                         HStack(spacing: 24) {
-                            Button(action: play) {
-                                Label("Смотреть", systemImage: "play.fill")
+                            // У сериала кнопки нет: играет та серия, которую нажал,
+                            // а озвучка выбирается на её экране.
+                            if seasons.isEmpty {
+                                Button(action: play) {
+                                    Label("Смотреть", systemImage: "play.fill")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.large)
                             }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.large)
 
                             Button {
                                 watched.toggle(movie)
@@ -192,6 +167,12 @@ struct DetailView: View {
                                     .font(.system(size: 22))
                                     .foregroundStyle(.white.opacity(0.6))
                             }
+
+                            if playFailed {
+                                Button("Ещё раз", action: play)
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.large)
+                            }
                         }
                         .padding(.top, 36)
                     }
@@ -202,6 +183,16 @@ struct DetailView: View {
             }
         }
         .task { await load() }
+        .navigationDestination(item: $openedEpisode) { episode in
+            EpisodeView(
+                movie: movie,
+                source: source,
+                info: info,
+                posterURL: posterURL,
+                title: title,
+                episode: episode
+            )
+        }
         .navigationDestination(isPresented: Binding(
             get: { stream != nil },
             set: { if !$0 { stream = nil } }
@@ -245,7 +236,6 @@ struct DetailView: View {
                             isQuieted: gridHasFocus && seasonNumber != season.number
                         ) {
                             seasonNumber = season.number
-                            episode = season.episodes.first
                         }
                         .focused($focusedSeason, equals: season.number)
                     }
@@ -262,7 +252,7 @@ struct DetailView: View {
                         LazyVGrid(columns: episodeColumns, alignment: .leading, spacing: 26) {
                             ForEach(current.episodes) { item in
                                 EpisodeCard(episode: item, isFocused: focusedEpisode == item.id) {
-                                    self.episode = item
+                                    openedEpisode = item
                                 }
                                 .focused($focusedEpisode, equals: item.id)
                             }
@@ -277,13 +267,8 @@ struct DetailView: View {
         }
         .onChange(of: focusedSeason) { _, number in
             // Сезон под фокусом становится выбранным: не нужно нажимать дважды.
-            guard let number, number != seasonNumber, let season = seasons.first(where: { $0.number == number }) else { return }
+            guard let number, number != seasonNumber else { return }
             seasonNumber = number
-            episode = season.episodes.first
-        }
-        .onChange(of: focusedEpisode) { _, id in
-            guard let id, let found = currentSeason?.episodes.first(where: { $0.id == id }) else { return }
-            episode = found
         }
     }
 
@@ -410,7 +395,6 @@ struct DetailView: View {
         // Сезоны есть только у сериалов; фильм просто не покажет этот блок.
         seasons = (try? await seasonsRequest) ?? []
         seasonNumber = seasons.first?.number
-        episode = seasons.first?.episodes.first
     }
 
     private func play() {
@@ -419,12 +403,18 @@ struct DetailView: View {
         // Снять отметку можно кнопкой рядом, история от этого не страдает.
         watched.markWatched(movie)
         Task {
+            playFailed = false
             status = "Готовлю поток…"
             do {
-                stream = try await source.resolve(movie, track: selectedTrack, episode: episode)
+                // Здесь только фильм: у сериала своя кнопка на экране серии.
+                stream = try await source.resolve(movie, track: selectedTrack, episode: nil)
                 status = ""
             } catch {
-                status = "Поток не нашёлся: \(error)"
+                // Имя ошибки (`playlistNotFound`) человеку ничего не говорит:
+                // показываем причину, подробности остаются в диагностике.
+                status = (error as? KinogoError)?.userMessage
+                    ?? "Не получилось запустить поток. Попробуй ещё раз."
+                playFailed = true
             }
         }
     }
@@ -565,72 +555,5 @@ private struct EpisodeCard: View {
         .hoverEffectDisabled()
         .focusEffectDisabled()
         .frame(width: Self.width)
-    }
-}
-
-/// Постер из JSON-LD (360×540) или миниатюра из выдачи.
-private struct PosterImage: View {
-    let url: URL?
-
-    var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                default:
-                    Color.white.opacity(0.06)
-                }
-            }
-        } else {
-            Color.white.opacity(0.06)
-        }
-    }
-}
-
-/// Постер во весь экран, размытый: даёт каждому фильму свой цвет фона.
-private struct BackdropImage: View {
-    let url: URL?
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                Color.black
-                if let url {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .clipped()
-                                .blur(radius: 70)
-                                .opacity(0.55)
-                        }
-                    }
-                }
-                LinearGradient(
-                    colors: [.black.opacity(0.15), .black.opacity(0.8)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-        }
-        .ignoresSafeArea()
-    }
-}
-
-private struct RatingBadge: View {
-    let label: String
-    let value: String
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Text(label).bold()
-            Text(value)
-        }
-        .font(.system(size: 21, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.9))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
-        .background(.white.opacity(0.12), in: Capsule())
     }
 }

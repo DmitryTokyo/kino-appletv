@@ -22,8 +22,12 @@ struct KinogoInlineTests {
         // Порядок сезонов в плейлисте произвольный — проверяем и сортировку ниже.
         #expect(player.seasons.map(\.season).sorted() == [1, 2])
         #expect(player.seasons.allSatisfy { $0.episodes.count == 10 })
-        #expect(player.audioNames.first == "HDrezka Studio (18+)")
-        #expect(player.audioNames.count == 8)
+        // Список сериала — объединение по всем сериям: набор у них разный,
+        // в одной 11 дорожек, в другой 4.
+        #expect(player.audioNames.first == "Red Head Sound")
+        #expect(player.audioNames.count == 15)
+        #expect(player.episode(season: 1, number: 1)?.audioNames.count == 11)
+        #expect(player.episode(season: 2, number: 10)?.audioNames.count == 4)
     }
 
     @Test("Фильм: мастер HLS вместо сезонов, семь озвучек")
@@ -67,6 +71,11 @@ struct KinogoInlineTests {
 
         let first = try #require(seasons[0].episodes.first)
         #expect(first.title == "Stick or Twist")
+        // Озвучки едут вместе с серией: у каждой свой набор.
+        #expect(first.tracks.count == 11)
+        #expect(first.tracks.first?.id == "Red Head Sound")
+        #expect(last.tracks.count == 4)
+        #expect(last.tracks.first?.id == "HDRezka Studio")
     }
 
     @Test("Ячейка расписания: числа разделены неразрывным пробелом")
@@ -137,7 +146,7 @@ struct InlineChainTests {
         )
     }
 
-    @Test("Серия запускается своей ссылкой, озвучка — позицией в мастере")
+    @Test("Серия запускается своей ссылкой, озвучка — по названию внутри серии")
     func episodeStream() async throws {
         let stub = try stub()
         let extractor = KinogoExtractor(config: .kinogo(), client: stub)
@@ -147,13 +156,49 @@ struct InlineChainTests {
         let stream = try await extractor.resolve(
             pageURL: pageURL,
             baseURL: baseURL,
-            trackID: "4",
+            trackID: "LostFilm",
             episodeID: "1:3"
         )
 
         #expect(stream.url.absoluteString == expected)
+        // В списке 1 сезона LostFilm четвёртый, а в 2 сезоне — третий: номер
+        // считается по именам той серии, что играет.
         #expect(stream.audio == 4)
+        #expect(stream.audioCount == 11)
+        #expect(stream.audioOption(optionsCount: 11) == 4)
         #expect(stream.headers["Referer"] == "https://api.datavex.ws/")
+    }
+
+    @Test("Одна озвучка, разные серии — разные номера в мастере")
+    func audioIndexFollowsEpisode() async throws {
+        let extractor = KinogoExtractor(config: .kinogo(), client: try stub())
+
+        // «LostFilm» — четвёртый в 1 сезоне и третий во 2-м.
+        let first = try await extractor.resolve(
+            pageURL: pageURL, baseURL: baseURL, trackID: "LostFilm", episodeID: "1:3"
+        )
+        let second = try await extractor.resolve(
+            pageURL: pageURL, baseURL: baseURL, trackID: "LostFilm", episodeID: "2:1"
+        )
+
+        #expect(first.audio == 4)
+        #expect(second.audio == 3)
+        #expect(first.audioCount == 11)
+        #expect(second.audioCount == 8)
+    }
+
+    @Test("Озвучки нет в этой серии — дорожка по умолчанию, а не чужая")
+    func missingAudioFallsBack() async throws {
+        let extractor = KinogoExtractor(config: .kinogo(), client: try stub())
+
+        // «Кубик в кубе» есть только во 2 сезоне, «Кубик в кубе (18+)» — только в 1-м.
+        let stream = try await extractor.resolve(
+            pageURL: pageURL, baseURL: baseURL, trackID: "ViruseProject", episodeID: "1:3"
+        )
+
+        #expect(stream.audio == nil)
+        // Счёт дорожек всё равно уходит: плеер сверит его со своим списком.
+        #expect(stream.audioCount == 11)
     }
 
     @Test("Без выбора озвучки номер не выдумывается: играет дорожка по умолчанию")
@@ -179,6 +224,26 @@ struct InlineChainTests {
         #expect(try await extractor.seasons(pageURL: filmPage, baseURL: baseURL).isEmpty)
         let stream = try await extractor.resolve(pageURL: filmPage, baseURL: baseURL)
         #expect(stream.url.absoluteString.contains("master.m3u8"))
+    }
+
+    @Test("Фильм: id озвучки — её название, номер считается по его списку")
+    func filmTrackByName() async throws {
+        let stub = try StubHTTP()
+            .on("https://kinogo.ec/127609-serdce-zverja.html", fixture: "film_page.html")
+            .on("https://api.datavex.ws/embed/movie/91271", fixture: "film_embed.html")
+        let extractor = KinogoExtractor(config: .kinogo(), client: stub)
+        let filmPage = URL(string: "https://kinogo.ec/127609-serdce-zverja.html")!
+
+        let tracks = try await extractor.tracks(pageURL: filmPage, baseURL: baseURL)
+        #expect(tracks.count == 7)
+        #expect(tracks[2].id == "HDRezka Studio")
+        #expect(tracks[2].title == "HDRezka Studio")
+
+        let stream = try await extractor.resolve(
+            pageURL: filmPage, baseURL: baseURL, trackID: "WinMedia"
+        )
+        #expect(stream.audio == 4)
+        #expect(stream.audioCount == 7)
     }
 
     @Test("Неизвестная серия — episodeNotFound, а не первая попавшаяся")

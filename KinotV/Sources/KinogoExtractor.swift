@@ -259,10 +259,11 @@ struct KinogoExtractor {
         }
     }
 
-    /// Дорожки звука нового плеера: id — позиция в мастере HLS, как её ждёт
-    /// `resolve`. Сама дорожка переключается в плеере, а не отдельной ссылкой.
+    /// Дорожки звука нового плеера. id — само название: у каждой серии свой
+    /// набор и свой порядок, поэтому номером выбирать нельзя. Плеер получает
+    /// номер уже внутри конкретной серии, см. `audioIndex`.
     static func audioTracks(_ names: [String]) -> [Track] {
-        names.enumerated().map { Track(id: String($0.offset), title: Self.plainText($0.element)) }
+        names.map { Track(id: $0, title: Self.plainText($0)) }
     }
 
     /// Сезоны сериала. Пусто — фильм или старый плеер: там сезоны лежат в
@@ -274,8 +275,10 @@ struct KinogoExtractor {
         return Self.seasons(from: player, schedule: Self.schedule(in: pageHTML))
     }
 
-    /// `trackID` — id озвучки из `tracks()`. `nil` или неизвестный id —
-    /// первая озвучка: плейлист мог обновиться между показом списка и запуском.
+    /// `trackID` — id озвучки из `tracks()`: название дорожки, а не номер.
+    /// `nil` или название, которого у этой серии нет, — играет дорожка по
+    /// умолчанию: у каждой серии свой набор, и номер одной серии в другой
+    /// означал бы другую озвучку.
     /// `episodeID` — id серии из `seasons()` в виде «сезон:серия».
     func resolve(
         pageURL: URL,
@@ -297,14 +300,19 @@ struct KinogoExtractor {
 
         case let .inline(playerURL, player):
             let file: String
+            // Дорожки берём той серии, которую играем: у фильма — его мастера.
+            let names: [String]
             if let episodeID {
                 guard let episode = Self.episode(for: episodeID, in: player),
                       let hls = episode.hls else { throw KinogoError.episodeNotFound }
                 file = hls
+                names = episode.audioNames
             } else if let film = player.film {
                 file = film
+                names = player.audioNames
             } else if let first = Self.firstEpisode(of: player), let hls = first.hls {
                 file = hls
+                names = first.audioNames
             } else {
                 throw KinogoError.playlistEmpty
             }
@@ -312,7 +320,8 @@ struct KinogoExtractor {
             return ResolvedStream(
                 url: streamURL,
                 headers: Self.headers(for: playerURL, config: config),
-                audio: Self.audioIndex(trackID, names: player.audioNames)
+                audio: Self.audioIndex(trackID, names: names),
+                audioCount: names.count
             )
         }
     }
@@ -323,10 +332,12 @@ struct KinogoExtractor {
         return ["Referer": "https://\(host)/", "User-Agent": HTTP.defaultUserAgent]
     }
 
-    /// Номер дорожки в мастере HLS. Мусор в id (старый список, ручная ссылка) —
-    /// `nil`: играет дорожка по умолчанию, а не случайная.
+    /// Номер дорожки в мастере HLS серии. `trackID` — название озвучки: набор
+    /// у серий разный, поэтому ищем имя, а не разбираем число. Названия нет
+    /// (серия его не предлагает, список устарел) — `nil`: играет дорожка по
+    /// умолчанию, а не чужая озвучка.
     static func audioIndex(_ trackID: String?, names: [String]) -> Int? {
-        guard let trackID, let index = Int(trackID), names.indices.contains(index) else { return nil }
+        guard let trackID, let index = names.firstIndex(of: trackID) else { return nil }
         return index
     }
 
@@ -369,7 +380,8 @@ struct KinogoExtractor {
                             number: number,
                             title: meta?.title,
                             date: meta?.date,
-                            duration: humanDuration(seconds: episode.duration)
+                            duration: humanDuration(seconds: episode.duration),
+                            tracks: audioTracks(episode.audioNames)
                         )
                     }
                 return Season(number: season.season, episodes: episodes)
@@ -630,4 +642,20 @@ enum KinogoError: Error {
     case episodeNotFound
     case apiFailed(Int)
     case infoNotFound
+}
+
+extension KinogoError {
+    /// Что сказать человеку вместо имени ошибки: `playlistNotFound` ничего не
+    /// объясняет тому, кто просто хочет посмотреть кино. Подробности остаются
+    /// в `description` — их читает диагностика, а не экран.
+    var userMessage: String {
+        switch self {
+        case .episodeNotFound:
+            return "Эта серия пропала из плейлиста — выбери другую."
+        case .playerIframeNotFound, .playlistNotFound, .playlistEmpty:
+            return "Фильм сейчас недоступен: сайт не отдаёт поток. Попробуй позже."
+        case .malformedURL, .playlistDecodeFailed, .apiFailed, .infoNotFound:
+            return "Сайт ответил не так, как мы ждём. Попробуй ещё раз."
+        }
+    }
 }
