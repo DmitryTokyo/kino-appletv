@@ -101,6 +101,9 @@ final class LocalStreamServer {
 
     private func serve(_ client: Int32) {
         defer { close(client) }
+        // До первого `send`: плеер закрывает соединение на перемотке и смене
+        // варианта, и без опции `send` убивает процесс сигналом SIGPIPE.
+        SocketOptions.ignoreSIGPIPE(client)
         var timeout = timeval(tv_sec: 15, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var sendTimeout = timeval(tv_sec: 60, tv_usec: 0)

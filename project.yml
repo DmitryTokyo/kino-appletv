@@ -73,6 +73,7 @@ targets:
       - KinotV/Sources/KinogoExtractor.swift
       - KinotV/Sources/DirectSource.swift
       - KinotV/Sources/StreamQuality.swift
+      - KinotV/Sources/SocketOptions.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv.tests
