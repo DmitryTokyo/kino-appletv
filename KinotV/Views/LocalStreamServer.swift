@@ -9,8 +9,8 @@ import Foundation
 /// (`CoreMediaErrorDomain -12881, custom url not redirect`).
 ///
 /// Поэтому плеер ходит на `http://127.0.0.1:<порт>`, а сервер качает мастер,
-/// варианты и сегменты своим `URLSession` с Safari-UA. Заодно здесь пол
-/// качества: в мастере остаются варианты не ниже 720p-класса.
+/// варианты и сегменты своим `URLSession` с Safari-UA. Заодно здесь качество:
+/// в мастере остаётся только верхний вариант источника, но не ниже 720p-класса.
 ///
 /// Сервер живёт только пока открыт плеер и слушает только петлю.
 ///
@@ -169,7 +169,7 @@ final class LocalStreamServer {
         "http://127.0.0.1:\(port)/r/\(Self.encode(Data(url.absoluteString.utf8)))"
     }
 
-    /// Плейлист переписываем (адреса — на себя, у мастера — пол качества),
+    /// Плейлист переписываем (адреса — на себя, у мастера — верхний вариант),
     /// сегмент отдаём как есть.
     private func body(_ payload: Payload, target: URL) -> Data {
         guard isPlaylist(payload, target: target) else { return payload.data }

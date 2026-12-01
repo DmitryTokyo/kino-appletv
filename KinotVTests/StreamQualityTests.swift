@@ -1,8 +1,8 @@
 import XCTest
 
-/// Лестница качества мастера HLS: разбор вариантов, обрезка до 720p и подпись.
-/// Фикстуры — настоящие мастера: `cinemar` (фильм, 5 вариантов до 1080p) и
-/// `datavex` (сериал, потолок 1272×530 с отдельными дорожками звука).
+/// Лестница качества мастера HLS: разбор вариантов, обрезка до верхнего класса
+/// и подпись. Фикстуры — настоящие мастера: `cinemar` (фильм, 5 вариантов до
+/// 1080p) и `datavex` (сериал, потолок 1272×530 с отдельными дорожками звука).
 final class StreamQualityTests: XCTestCase {
     private let base = URL(string: "https://cfnd.example/movies/a/b:1/hls.m3u8")!
 
@@ -15,41 +15,42 @@ final class StreamQualityTests: XCTestCase {
         XCTAssertEqual(variants.map(\.bandwidth), [406000, 696000, 1328000, 2892000, 5592000])
     }
 
-    func testFloorKeepsFullHDAndHD() throws {
+    /// Адаптации в мастере нет: остаётся только 1080p, иначе AVPlayer мог
+    /// просидеть на 720p полторы минуты и больше.
+    func testHighestKeepsOnlyFullHD() throws {
         let master = try Fixture.text("master-cinemar.m3u8")
-        let floored = StreamQuality.floored(master, base: base)
+        let highest = StreamQuality.highest(master, base: base)
 
-        XCTAssertTrue(floored.contains("RESOLUTION=1920x1080"))
-        XCTAssertTrue(floored.contains("RESOLUTION=1280x720"))
-        XCTAssertFalse(floored.contains("RESOLUTION=854x480"))
-        XCTAssertFalse(floored.contains("RESOLUTION=640x360"))
-        XCTAssertFalse(floored.contains("RESOLUTION=426x240"))
+        XCTAssertTrue(highest.contains("RESOLUTION=1920x1080"))
+        XCTAssertFalse(highest.contains("RESOLUTION=1280x720"))
+        XCTAssertFalse(highest.contains("RESOLUTION=854x480"))
+        XCTAssertFalse(highest.contains("RESOLUTION=640x360"))
+        XCTAssertFalse(highest.contains("RESOLUTION=426x240"))
     }
 
     /// Относительный адрес без пересчёта поехал бы в схему перехватчика.
-    func testFloorMakesVariantAddressesAbsolute() throws {
+    func testHighestMakesVariantAddressesAbsolute() throws {
         let master = try Fixture.text("master-cinemar.m3u8")
-        let floored = StreamQuality.floored(master, base: base)
+        let highest = StreamQuality.highest(master, base: base)
 
-        XCTAssertTrue(floored.contains("https://cfnd.example/movies/a/b:1/1080.mp4:hls:manifest.m3u8"))
-        XCTAssertTrue(floored.contains("https://cfnd.example/movies/a/b:1/720.mp4:hls:manifest.m3u8"))
-        XCTAssertFalse(floored.contains("./1080.mp4:hls:manifest.m3u8"))
+        XCTAssertTrue(highest.contains("https://cfnd.example/movies/a/b:1/1080.mp4:hls:manifest.m3u8"))
+        XCTAssertFalse(highest.contains("./1080.mp4:hls:manifest.m3u8"))
     }
 
     /// У datavex потолок 1272×530 — это 720p-класс с обрезанным кадром:
-    /// порог по ширине должен оставить его, а 648×270 выкинуть. Дорожки звука
-    /// лежат отдельными `EXT-X-MEDIA` и обязаны пережить обрезку абсолютными.
-    func testFloorKeepsDatavexCeilingAndAudio() throws {
+    /// обрезка оставляет его, а 648×270 выкидывает. Дорожки звука лежат
+    /// отдельными `EXT-X-MEDIA` и обязаны пережить обрезку абсолютными.
+    func testHighestKeepsDatavexCeilingAndAudio() throws {
         let master = try Fixture.text("master-datavex.m3u8")
-        let floored = StreamQuality.floored(master, base: base)
+        let highest = StreamQuality.highest(master, base: base)
 
-        XCTAssertTrue(floored.contains("RESOLUTION=1272x530"))
-        XCTAssertFalse(floored.contains("RESOLUTION=648x270"))
-        XCTAssertEqual(floored.components(separatedBy: "#EXT-X-MEDIA:").count - 1, 22)
+        XCTAssertTrue(highest.contains("RESOLUTION=1272x530"))
+        XCTAssertFalse(highest.contains("RESOLUTION=648x270"))
+        XCTAssertEqual(highest.components(separatedBy: "#EXT-X-MEDIA:").count - 1, 22)
         // Оба хоста верхнего варианта — основной и failover — остаются на месте.
-        XCTAssertEqual(floored.components(separatedBy: "#EXT-X-STREAM-INF:").count - 1, 2)
-        XCTAssertTrue(floored.contains(#"AUDIO="audio0""#))
-        XCTAssertTrue(floored.contains(#"AUDIO="failover-audio-0""#))
+        XCTAssertEqual(highest.components(separatedBy: "#EXT-X-STREAM-INF:").count - 1, 2)
+        XCTAssertTrue(highest.contains(#"AUDIO="audio0""#))
+        XCTAssertTrue(highest.contains(#"AUDIO="failover-audio-0""#))
     }
 
     /// У cinemar звук лежит внутри варианта, а у datavex — отдельной дорожкой;
@@ -61,9 +62,9 @@ final class StreamQualityTests: XCTestCase {
         #EXT-X-STREAM-INF:BANDWIDTH=5592000,RESOLUTION=1920x1080,AUDIO="a"
         ./1080.mp4:hls:manifest.m3u8
         """
-        let floored = StreamQuality.floored(master, base: base)
+        let highest = StreamQuality.highest(master, base: base)
 
-        XCTAssertTrue(floored.contains(#"URI="https://cfnd.example/movies/a/b:1/index-a1.m3u8""#))
+        XCTAssertTrue(highest.contains(#"URI="https://cfnd.example/movies/a/b:1/index-a1.m3u8""#))
     }
 
     /// Источник ниже порога (только 480p и меньше) — варианты не выбрасываем:
@@ -77,11 +78,11 @@ final class StreamQualityTests: XCTestCase {
         #EXT-X-STREAM-INF:BANDWIDTH=406000,RESOLUTION=426x240
         ./240.mp4:hls:manifest.m3u8
         """
-        let floored = StreamQuality.floored(master, base: base)
+        let highest = StreamQuality.highest(master, base: base)
 
-        XCTAssertTrue(floored.contains("RESOLUTION=854x480"))
-        XCTAssertTrue(floored.contains("RESOLUTION=426x240"))
-        XCTAssertFalse(floored.contains("./480.mp4"))
+        XCTAssertTrue(highest.contains("RESOLUTION=854x480"))
+        XCTAssertTrue(highest.contains("RESOLUTION=426x240"))
+        XCTAssertFalse(highest.contains("./480.mp4"))
     }
 
     /// В схеме прокси должны оказаться все адреса: мастер, вариант, звук.
