@@ -10,10 +10,12 @@ import SwiftUI
 ///
 /// Данные приходят с карточки (`info`, постер, название): второй раз на сайт
 /// не ходим, экран открывается сразу с тем, что уже загружено.
+///
+/// Описания здесь нет намеренно: оно одно на весь сериал и живёт на карточке,
+/// а повторённое на каждой серии только отодвигает кнопку «Смотреть».
 struct EpisodeView: View {
     let movie: Movie
     let source: VideoSource?
-    let info: MovieInfo?
     let posterURL: URL?
     /// Название фильма: серия — часть его карточки, а не отдельный фильм.
     let title: String
@@ -32,14 +34,12 @@ struct EpisodeView: View {
     init(
         movie: Movie,
         source: VideoSource?,
-        info: MovieInfo?,
         posterURL: URL?,
         title: String,
         episode: Episode
     ) {
         self.movie = movie
         self.source = source
-        self.info = info
         self.posterURL = posterURL
         self.title = title
         self.episode = episode
@@ -88,15 +88,6 @@ struct EpisodeView: View {
                                 .padding(.top, 18)
                         }
 
-                        if let description = info?.description, !description.isEmpty {
-                            Text(description)
-                                .font(.system(size: 25))
-                                .lineSpacing(8)
-                                .foregroundStyle(.white.opacity(0.82))
-                                .frame(maxWidth: 980, alignment: .leading)
-                                .padding(.top, 24)
-                        }
-
                         if episode.tracks.count > 1 {
                             HStack(spacing: 18) {
                                 Text("Озвучка")
@@ -126,6 +117,7 @@ struct EpisodeView: View {
                             if playFailed {
                                 Button("Ещё раз", action: play)
                                     .buttonStyle(.bordered)
+                                    .buttonBorderShape(.roundedRectangle)
                                     .controlSize(.large)
                             }
                         }
