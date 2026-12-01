@@ -3,8 +3,10 @@ import Foundation
 /// Лестница качества в мастер-плейлисте HLS и переписывание адресов.
 ///
 /// AVPlayer сам выбирает вариант по сети и экрану, поэтому на просадке картинка
-/// уходит в 480p и ниже. `floored` оставляет в мастере варианты не ниже 720p:
-/// адаптация продолжается, но не проваливается в мусор.
+/// уходит в 480p и ниже, а 1080p может не включиться вовсе: на живом cinemar
+/// он поднимался через 17 секунд, через 85 и иногда не за полторы минуты.
+/// `highest` оставляет в мастере только верхний класс — с первого кадра играет
+/// лучшее, что даёт источник.
 ///
 /// `rewritten` — то же самое, но адрес каждого ресурса задаёт вызывающий:
 /// так локальный прокси подставляет свой `http://127.0.0.1:…`.
@@ -19,6 +21,7 @@ enum StreamQuality {
     /// Минимальная ширина 720p-класса. Кадр у источника обрезан по высоте
     /// (фильм 2.4:1), поэтому 720p там — 1272×530, а не 1280×720: порог по
     /// ширине с запасом, иначе «720p» выкинуло бы из мастера 1272 и 1258.
+    /// Потолок источника ниже порога — играем что есть, а не пустой плейлист.
     static let hdWidth = 1200
 
     /// Варианты мастера в порядке строк. Строки без `RESOLUTION` пропускаем:
@@ -49,16 +52,16 @@ enum StreamQuality {
         return result
     }
 
-    /// Мастер с вариантами не ниже `minWidth` и абсолютными адресами.
+    /// Мастер только с верхним классом и абсолютными адресами.
     ///
-    /// Нет ни одного варианта под порог — остаются все: у источника потолок
-    /// ниже, и лучше 720p, чем пустой плейлист.
-    static func floored(_ master: String, minWidth: Int = hdWidth, base: URL) -> String {
+    /// Ниже `minWidth` не спускаемся: источник с потолком 480p отдаёт свои
+    /// варианты целиком, лучше 480p, чем пустой плейлист.
+    static func highest(_ master: String, minWidth: Int = hdWidth, base: URL) -> String {
         rewritten(master, base: base, minWidth: minWidth) { $0.absoluteString }
     }
 
-    /// Плейлист с адресами, которые выдаёт `address`, и (для мастера) с
-    /// вариантами не ниже `minWidth`. `minWidth == nil` — оставить все.
+    /// Плейлист с адресами, которые выдаёт `address`, и (для мастера) только
+    /// с вариантами верхнего класса. `minWidth == nil` — оставить все.
     ///
     /// Сохраняются все `EXT-X-MEDIA` и атрибуты `AUDIO=`: у datavex звук лежит
     /// отдельными дорожками, и без них у варианта не будет ни звука, ни выбора.
@@ -71,14 +74,15 @@ enum StreamQuality {
         address: (URL) -> String
     ) -> String {
         let floor = minWidth ?? 0
-        let keepAll = minWidth == nil || variants(in: text).allSatisfy { $0.width < floor }
+        let widest = variants(in: text).map(\.width).max() ?? 0
+        let keepAll = minWidth == nil || widest < floor
         let lines = text.components(separatedBy: .newlines)
         var output: [String] = []
         var index = 0
         while index < lines.count {
             let line = lines[index]
             if line.hasPrefix("#EXT-X-STREAM-INF:"), index + 1 < lines.count {
-                if keepAll || (resolution(in: line)?.width ?? 0) >= floor {
+                if keepAll || (resolution(in: line)?.width ?? 0) == widest {
                     output.append(rewriteURIs(in: line, base: base, address: address))
                     output.append(addressString(lines[index + 1], base: base, address: address))
                 }
