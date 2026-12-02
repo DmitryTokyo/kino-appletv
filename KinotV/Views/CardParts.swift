@@ -16,11 +16,11 @@ struct CardPoster: View {
                 case .success(let image):
                     image.resizable().interpolation(.high).aspectRatio(contentMode: .fill)
                 default:
-                    Color.white.opacity(0.06)
+                    Theme.Palette.surface
                 }
             }
         } else {
-            Color.white.opacity(0.06)
+            Theme.Palette.surface
         }
     }
 }
@@ -32,7 +32,7 @@ struct BackdropImage: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color.black
+                Theme.Palette.background
                 if let url {
                     AsyncImage(url: url) { phase in
                         if case .success(let image) = phase {
@@ -45,7 +45,10 @@ struct BackdropImage: View {
                     }
                 }
                 LinearGradient(
-                    colors: [.black.opacity(0.15), .black.opacity(0.8)],
+                    colors: [
+                        Theme.Palette.background.opacity(0.15),
+                        Theme.Palette.background.opacity(0.92),
+                    ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
@@ -64,11 +67,11 @@ struct RatingBadge: View {
             Text(label).bold()
             Text(value)
         }
-        .font(.system(size: 21, weight: .semibold))
-        .foregroundStyle(.white.opacity(0.9))
+        .font(Theme.Text.heading)
+        .foregroundStyle(Theme.Palette.textPrimary)
         .padding(.horizontal, 14)
         .padding(.vertical, 7)
-        .background(.white.opacity(0.12), in: Capsule())
+        .background(Theme.Palette.surface, in: Capsule())
     }
 }
 
@@ -99,11 +102,12 @@ struct TrackMenu: View {
             // и висит пустотой после короткого названия.
             HStack(spacing: 12) {
                 Text(selection?.title ?? "Выбрать")
-                    .font(.system(size: 24))
+                    .font(Theme.Text.menuItem)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(Theme.Text.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Palette.icon)
             }
         }
         .buttonStyle(.plain)

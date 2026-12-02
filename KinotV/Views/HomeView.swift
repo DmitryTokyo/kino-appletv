@@ -14,11 +14,11 @@ struct HomeView: View {
     @ObservedObject private var watched = WatchedStore.shared
     private var sources: [VideoSource] { SourceRegistry.make(store) }
 
-    /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — ровно столько ширины даёт
-    /// 1080p минус поля экрана и отступ сетки. Сетка, а не List: на телевизоре
+    /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — влезает в 1800, которые
+    /// остаются от 1080p минус поля контента. Сетка, а не List: на телевизоре
     /// постеры читаются рядами, как в Plex.
     private let columns = Array(
-        repeating: GridItem(.fixed(PosterButton.width), spacing: 32, alignment: .top),
+        repeating: GridItem(.fixed(PosterButton.width), spacing: Theme.Metrics.cardSpacing, alignment: .top),
         count: 6
     )
 
@@ -44,17 +44,20 @@ struct HomeView: View {
                 }
 
                 if !status.isEmpty {
-                    Text(status).foregroundStyle(.secondary)
+                    Text(status)
+                        .font(Theme.Text.label)
+                        .foregroundStyle(Theme.Palette.textSecondary)
                 } else if !results.isEmpty {
                     // Длинное название обрезается в ячейке — полностью видно здесь.
                     // Строка: полное название и страна производства, без сайта-источника.
                     // Строка есть всегда, чтобы сетка не прыгала при появлении фокуса.
                     Text(focused.map(caption) ?? " ")
-                        .foregroundStyle(.secondary)
+                        .font(Theme.Text.label)
+                        .foregroundStyle(Theme.Palette.textSecondary)
                 }
 
                 ScrollView {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Metrics.rowSpacing) {
                         ForEach(results) { movie in
                             PosterButton(
                                 movie: movie,
@@ -66,11 +69,12 @@ struct HomeView: View {
                             .focused($focusedID, equals: movie.id)
                         }
                     }
-                    .padding(.horizontal, 40)
+                    .padding(.horizontal, Theme.Metrics.contentPadding)
                     .padding(.vertical, 12)
                 }
                 .focusSection()
             }
+            .background(Theme.Palette.background.ignoresSafeArea())
             .navigationTitle("KinotV")
             .navigationDestination(item: $details) { movie in
                 DetailView(
@@ -119,18 +123,10 @@ struct PosterButton: View {
     var status: WatchStatus = .unstarted
     let action: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-
-    /// Цвет подписи под постером. На тёмном фоне — светло-серый, в фокусе
-    /// белый; на светлом — тёмно-серый, в фокусе чёрный. Иначе система
-    /// перекрашивает текст в чёрный сама, и на тёмном фоне его не видно.
+    /// Подпись под постером: без фокуса второй уровень текста, в фокусе первый.
+    /// Своя подмена нужна потому, что система красит текст на фокусе сама.
     private var titleColor: Color {
-        switch (colorScheme, isFocused) {
-        case (.dark, true): .white
-        case (.dark, false): .white.opacity(0.62)
-        case (_, true): .black
-        case (_, false): .black.opacity(0.62)
-        }
+        isFocused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary
     }
 
     var body: some View {
@@ -138,7 +134,13 @@ struct PosterButton: View {
             VStack(alignment: .leading, spacing: 10) {
                 PosterImage(url: movie.posterURL)
                     .frame(width: Self.width, height: Self.posterHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard))
+                    // Кольцо фокуса по палитре: белое, 3 pt, без свечения.
+                    .overlay {
+                        RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                            .strokeBorder(Theme.Palette.focusRing, lineWidth: Theme.Metrics.focusRing)
+                            .opacity(isFocused ? 1 : 0)
+                    }
 
                 // Значок стоит перед названием, в начале строки — так его видно,
                 // не отрывая глаз от текста, и он не закрывает постер.
@@ -148,7 +150,7 @@ struct PosterButton: View {
                             .padding(.top, 4)
                     }
                     Text(movie.title)
-                        .font(.system(size: 24))
+                        .font(Theme.Text.cardTitle)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .foregroundStyle(titleColor)
@@ -156,8 +158,8 @@ struct PosterButton: View {
                 }
                 .frame(width: Self.width, alignment: .leading)
             }
-            .scaleEffect(isFocused ? 1.04 : 1, anchor: .center)
-            .shadow(color: .black.opacity(0.7), radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)
+            .scaleEffect(isFocused ? Theme.Metrics.focusScale : 1, anchor: .center)
+            .shadow(color: Theme.Palette.shadow, radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)
             .animation(.easeOut(duration: 0.15), value: isFocused)
             .zIndex(isFocused ? 1 : 0)
             // tvOS 26 рисует на фокусе Liquid Glass-подсветку: светлую плашку
@@ -185,11 +187,11 @@ private struct PosterImage: View {
                 case .success(let image):
                     image.resizable().interpolation(.high).aspectRatio(contentMode: .fill)
                 default:
-                    Color.secondary.opacity(0.2)
+                    Theme.Palette.surface
                 }
             }
         } else {
-            Color.secondary.opacity(0.2)
+            Theme.Palette.surface
         }
     }
 }
