@@ -30,6 +30,10 @@ struct SearchView: View {
     )
 
     var body: some View {
+        content
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
             header
 
@@ -77,9 +81,12 @@ struct SearchView: View {
     /// Поле слева, выход из поиска справа: угол показывает, куда можно уйти.
     private var header: some View {
         HStack(spacing: 24) {
-            TextField("Фильм или прямая ссылка", text: $query)
-                .onSubmit(runSearch)
+            SearchField(text: $query, onSubmit: runSearch)
                 .frame(maxWidth: 700)
+                .frame(height: 40)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 14)
+                .background(Theme.Palette.surface, in: Capsule())
 
             Spacer(minLength: 24)
 
@@ -205,6 +212,75 @@ private struct PosterImage: View {
             }
         } else {
             Theme.Palette.surface
+        }
+    }
+}
+
+/// Поле поиска на UIKit.
+///
+/// У SwiftUI `TextField` нельзя открыть клавиатуру программно: фокус на поле
+/// только подсвечивает его, а клавиатуру tvOS показывает по нажатию (#35).
+/// Здесь поле само становится первым ответчиком, и человек сразу печатает.
+/// Капсулу рисуем сами: UIKit-поле не повторяет системный вид tvOS-поля,
+/// а палитра приложения и так тёмная.
+private struct SearchField: UIViewRepresentable {
+    @Binding var text: String
+    let onSubmit: () -> Void
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.delegate = context.coordinator
+        // Своя капсула снаружи: системная светлая плашка tvOS не в палитре,
+        // а на белом светлый текст был бы невидим.
+        field.borderStyle = .none
+        field.textColor = UIColor(Theme.Palette.textPrimary)
+        field.tintColor = UIColor(Theme.Palette.accent)
+        field.font = .systemFont(ofSize: Theme.Text.fieldPointSize)
+        field.attributedPlaceholder = NSAttributedString(
+            string: "Фильм или прямая ссылка",
+            attributes: [.foregroundColor: UIColor(Theme.Palette.textTertiary)]
+        )
+        field.returnKeyType = .search
+        field.autocorrectionType = .no
+        field.autocapitalizationType = .none
+        field.addTarget(
+            context.coordinator,
+            action: #selector(Coordinator.editingChanged(_:)),
+            for: .editingChanged
+        )
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        if field.text != text { field.text = text }
+
+        // Клавиатуру открываем, когда поле уже в окне: раньше первый
+        // ответчик не срабатывает, и экран открывается без клавиатуры.
+        guard !context.coordinator.started, field.window != nil else { return }
+        context.coordinator.started = true
+        DispatchQueue.main.async { field.becomeFirstResponder() }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var started = false
+        private let parent: SearchField
+
+        init(_ parent: SearchField) {
+            self.parent = parent
+        }
+
+        @objc func editingChanged(_ field: UITextField) {
+            parent.text = field.text ?? ""
+        }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            // Enter отдаёт фокус результатам: клавиатура закрывается, сетка
+            // занимает экран.
+            field.resignFirstResponder()
+            parent.onSubmit()
+            return true
         }
     }
 }
