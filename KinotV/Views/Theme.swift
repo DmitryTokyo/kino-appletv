@@ -63,6 +63,9 @@ enum Theme {
         static let heading = Font.system(size: 22, weight: .semibold)
         /// Подпись, статус, жанры.
         static let label = Font.system(size: 22)
+        /// Поле поиска: UIKit-поле не принимает SwiftUI `Font`, размер ему
+        /// передаётся числом — тот же, что у `body`.
+        static let fieldPointSize: CGFloat = 25
         /// Длительность, процент, счётчик.
         static let caption = Font.system(size: 20)
         /// Адрес, шаблон: всё, что читают посимвольно.
@@ -75,6 +78,8 @@ enum Theme {
 
     /// Радиусы, поля и фокус.
     enum Metrics {
+        /// Ширина постоянного сайдбара: 300 pt из 1920 (#9).
+        static let sidebarWidth: CGFloat = 300
         /// Поля контента слева и справа.
         static let contentPadding: CGFloat = 60
         /// Между карточками в ряду.

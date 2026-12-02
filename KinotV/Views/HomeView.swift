@@ -1,197 +1,246 @@
 import SwiftUI
 
+/// Главная — каркас: постоянный сайдбар и четыре ряда заглушек (#35).
+///
+/// Данные в ряды не приходят, пункты меню и карточки намеренно ничего не
+/// открывают: задача про вид экрана, а не про наполнение. Работает только
+/// поиск в правом верхнем углу — он открывается поверх главной, и сайдбар
+/// на нём уходит.
 struct HomeView: View {
-    @State private var query = ""
-    @State private var results: [Movie] = []
-    @State private var details: Movie?
-    @State private var status = ""
-    /// Постер под фокусом: его полное название печатается над сеткой.
-    @FocusState private var focusedID: String?
-
-    /// Источники приходят из `config/sources.json` (плюс правки в настройках).
-    @ObservedObject private var store = ConfigStore.shared
-    /// Отметки «просмотрено» — те же, что ставит страница фильма.
-    @ObservedObject private var watched = WatchedStore.shared
-    private var sources: [VideoSource] { SourceRegistry.make(store) }
-
-    /// 6 постеров 260×390 в ряд: 6·260 + 5·32 = 1720 — влезает в 1800, которые
-    /// остаются от 1080p минус поля контента. Сетка, а не List: на телевизоре
-    /// постеры читаются рядами, как в Plex.
-    private let columns = Array(
-        repeating: GridItem(.fixed(PosterButton.width), spacing: Theme.Metrics.cardSpacing, alignment: .top),
-        count: 6
-    )
-
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                HStack(spacing: 24) {
-                    TextField("Фильм или прямая ссылка", text: $query)
-                        .onSubmit(runSearch)
-                        .frame(maxWidth: 700)
+            HStack(spacing: 0) {
+                Sidebar()
 
-                    NavigationLink {
-                        WatchedView()
-                    } label: {
-                        Label("Просмотрено", systemImage: "checkmark.circle")
-                    }
-
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        Label("Настройки", systemImage: "gearshape")
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    topBar
+                    rows
                 }
-
-                if !status.isEmpty {
-                    Text(status)
-                        .font(Theme.Text.label)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                } else if !results.isEmpty {
-                    // Длинное название обрезается в ячейке — полностью видно здесь.
-                    // Строка: полное название и страна производства, без сайта-источника.
-                    // Строка есть всегда, чтобы сетка не прыгала при появлении фокуса.
-                    Text(focused.map(caption) ?? " ")
-                        .font(Theme.Text.label)
-                        .foregroundStyle(Theme.Palette.textSecondary)
-                }
-
-                ScrollView {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Metrics.rowSpacing) {
-                        ForEach(results) { movie in
-                            PosterButton(
-                                movie: movie,
-                                isFocused: focusedID == movie.id,
-                                status: watched.status(of: movie)
-                            ) {
-                                details = movie
-                            }
-                            .focused($focusedID, equals: movie.id)
-                        }
-                    }
-                    .padding(.horizontal, Theme.Metrics.contentPadding)
-                    .padding(.vertical, 12)
-                }
-                .focusSection()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .background(Theme.Palette.background.ignoresSafeArea())
-            .navigationTitle("KinotV")
-            .navigationDestination(item: $details) { movie in
-                DetailView(
-                    movie: movie,
-                    source: sources.first { $0.name == movie.sourceName }
-                )
-            }
         }
     }
 
-    private var focused: Movie? {
-        results.first { $0.id == focusedID }
-    }
+    /// Верхняя строка контента: единственный живой элемент — поиск.
+    private var topBar: some View {
+        HStack(spacing: 16) {
+            Spacer(minLength: 0)
 
-    /// «Матрица (1999) · США, Австралия»: полное название и страна производства.
-    /// Страны нет (прямая ссылка, чужой источник) — печатаем одно название.
-    private func caption(for movie: Movie) -> String {
-        movie.countries.isEmpty
-            ? movie.title
-            : "\(movie.title) · \(movie.countries.joined(separator: ", "))"
-    }
-
-    private func runSearch() {
-        Task {
-            status = "Ищу…"
-            results = []
-            for source in sources {
-                // Источник может упасть (домен умер, CF) — остальные продолжают работать
-                let found = try? await source.search(query)
-                results += found ?? []
+            NavigationLink {
+                SearchView()
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(Theme.Text.title)
+                    .padding(.horizontal, 4)
             }
-            status = results.isEmpty ? "Ничего не нашлось" : ""
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.roundedRectangle)
+            .controlSize(.large)
+            .accessibilityLabel("Поиск")
+        }
+        .padding(.horizontal, Theme.Metrics.contentPadding)
+        .padding(.top, 40)
+    }
+
+    /// Четыре ряда каркаса. Порядок и форма — концепция главной (#9):
+    /// «Продолжить просмотр» карточками 16:9, остальные три — постерами 2:3.
+    private var rows: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Metrics.rowSpacing) {
+                SkeletonRow(title: "Продолжить просмотр", poster: false, count: 3)
+                SkeletonRow(title: "Хочу посмотреть", poster: true, count: 5)
+                SkeletonRow(title: "Обновления сериалов", poster: true, count: 5)
+                SkeletonRow(title: "Новинки кино", poster: true, count: 5)
+            }
+            .padding(.horizontal, Theme.Metrics.contentPadding)
+            .padding(.top, 24)
+            .padding(.bottom, 60)
         }
     }
 }
 
-/// Постер 260×390 и название под ним: 2 строки, дальше «…».
-/// Полное название показывает HomeView в строке над сеткой.
-struct PosterButton: View {
-    static let width: CGFloat = 260
-    static let posterHeight: CGFloat = 390
-
-    let movie: Movie
-    let isFocused: Bool
-    /// Значок рядом с названием: просмотрено, начато или ничего.
-    var status: WatchStatus = .unstarted
-    let action: () -> Void
-
-    /// Подпись под постером: без фокуса второй уровень текста, в фокусе первый.
-    /// Своя подмена нужна потому, что система красит текст на фокусе сама.
-    private var titleColor: Color {
-        isFocused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary
-    }
+/// Постоянный сайдбар: логотип, разделы и «Моя коллекция» (#9).
+///
+/// Пункты — кнопки с пустым действием, а не подписи: фокус обязан ходить по
+/// меню стрелками уже в каркасе, а какая кнопка сработает — решат задачи
+/// разделов. Подсвечена всегда «Главная»: разделы не переключаются.
+private struct Sidebar: View {
+    /// Две группы: разделы каталога и «Моя коллекция».
+    private let sections = [
+        ["Главная", "Фильмы", "Сериалы", "Подборки", "Топ", "Новинки"],
+        ["Смотрю сейчас", "Хочу посмотреть", "Просмотрено"],
+    ]
 
     var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 10) {
-                PosterImage(url: movie.posterURL)
-                    .frame(width: Self.width, height: Self.posterHeight)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard))
-                    // Кольцо фокуса по палитре: белое, 3 pt, без свечения.
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
-                            .strokeBorder(Theme.Palette.focusRing, lineWidth: Theme.Metrics.focusRing)
-                            .opacity(isFocused ? 1 : 0)
-                    }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("CINEMA")
+                .font(Theme.Text.logo)
+                .foregroundStyle(Theme.Palette.accent)
+                .padding(.horizontal, 18)
+                .padding(.bottom, 26)
 
-                // Значок стоит перед названием, в начале строки — так его видно,
-                // не отрывая глаз от текста, и он не закрывает постер.
-                HStack(alignment: .top, spacing: 10) {
-                    if status != .unstarted {
-                        WatchBadge(status: status)
-                            .padding(.top, 4)
-                    }
-                    Text(movie.title)
-                        .font(Theme.Text.cardTitle)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .foregroundStyle(titleColor)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(sections.enumerated()), id: \.offset) { section in
+                if section.offset > 0 { divider }
+
+                ForEach(section.element, id: \.self) { title in
+                    SidebarItem(title: title, isCurrent: title == "Главная")
                 }
-                .frame(width: Self.width, alignment: .leading)
             }
-            .scaleEffect(isFocused ? Theme.Metrics.focusScale : 1, anchor: .center)
-            .shadow(color: Theme.Palette.shadow, radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)
-            .animation(.easeOut(duration: 0.15), value: isFocused)
-            .zIndex(isFocused ? 1 : 0)
-            // tvOS 26 рисует на фокусе Liquid Glass-подсветку: светлую плашку
-            // вокруг ячейки, которая залезает на подписи соседей. Гасим её на
-            // всех уровнях — свой эффект фокуса только приближение и тень.
-            .hoverEffectDisabled()
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 48)
+        .padding(.bottom, 40)
+        .frame(width: Theme.Metrics.sidebarWidth, alignment: .leading)
+        .frame(maxHeight: .infinity, alignment: .top)
+        // Колонка красится до краёв экрана: иначе над ней остаётся полоса фона.
+        .background { Theme.Palette.sidebar.ignoresSafeArea() }
+        // Одна секция на всё меню: стрелки ходят по пунктам, а не прыгают
+        // через разделитель в соседний ряд контента.
+        .focusSection()
+    }
+
+    private var divider: some View {
+        Rectangle()
+            .fill(Theme.Palette.hairline)
+            .frame(height: 1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 16)
+    }
+}
+
+/// Пункт меню: мёртвая кнопка с фокусом и подсветкой текущего раздела.
+private struct SidebarItem: View {
+    let title: String
+    let isCurrent: Bool
+
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button {
+            // Каркас: нажатие ничего не открывает.
+        } label: {
+            Text(title)
+                .font(Theme.Text.menuItem)
+                .lineLimit(1)
+                .foregroundStyle(isCurrent ? Theme.Palette.textOnActive : Theme.Palette.textPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 11)
+                .background(plate, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard))
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                        .strokeBorder(Theme.Palette.focusRing, lineWidth: Theme.Metrics.focusRing)
+                        .opacity(focused ? 1 : 0)
+                }
         }
         .buttonStyle(.plain)
         .hoverEffectDisabled()
         .focusEffectDisabled()
-        .frame(width: Self.width)
+        .focused($focused)
+    }
+
+    /// Текущий раздел стоит на акцентной плашке, фокус — на серой.
+    private var plate: Color {
+        if isCurrent { return Theme.Palette.accent }
+        return focused ? Theme.Palette.surfaceFocused : .clear
     }
 }
 
-/// Постер из выдачи: `<img data-src="…/minifull/….jpg">` — 250×374, ~20–35 КБ.
-/// Грузится напрямую с домена источника, без Referer (проверено 2026-11-28).
-/// Полноразмерный 360×540 есть только на странице фильма — за ним отдельный запрос.
-private struct PosterImage: View {
-    let url: URL?
+/// Ряд каркаса: заголовок, «Все ›» и серые плашки вместо фильмов.
+private struct SkeletonRow: View {
+    let title: String
+    /// Карточки 16:9 у «Продолжить просмотр», постеры 2:3 у остальных рядов.
+    let poster: Bool
+    let count: Int
 
     var body: some View {
-        if let url {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                default:
-                    Theme.Palette.surface
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .firstTextBaseline, spacing: 24) {
+                Text(title)
+                    .font(Theme.Text.sectionTitle)
+
+                Spacer(minLength: 0)
+
+                AllLink()
+            }
+
+            HStack(spacing: Theme.Metrics.cardSpacing) {
+                ForEach(0..<count, id: \.self) { _ in
+                    SkeletonCard(poster: poster)
                 }
             }
-        } else {
-            Theme.Palette.surface
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusSection()
+    }
+}
+
+/// «Все ›» у заголовка ряда. В каркасе ничего не открывает.
+private struct AllLink: View {
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button {
+            // Каркас: «Все» пока некуда вести.
+        } label: {
+            HStack(spacing: 8) {
+                Text("Все")
+                Image(systemName: "chevron.right")
+                    .font(Theme.Text.caption.weight(.semibold))
+            }
+            .font(Theme.Text.label)
+            .foregroundStyle(focused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(focused ? Theme.Palette.surfaceFocused : .clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .hoverEffectDisabled()
+        .focusEffectDisabled()
+        .focused($focused)
+    }
+}
+
+/// Серая плашка вместо постера или карточки. Фокус и нажатие есть, действия нет.
+private struct SkeletonCard: View {
+    /// 16:9 по ширине карточки «Продолжить просмотр» (потолок из #9).
+    static let cardWidth: CGFloat = 420
+    static let cardHeight: CGFloat = 236
+    /// Постер 2:3 — как у настоящей карточки, чтобы ряд читался рядами.
+    static let posterWidth: CGFloat = 260
+    static let posterHeight: CGFloat = 390
+
+    let poster: Bool
+
+    @FocusState private var focused: Bool
+
+    private var width: CGFloat { poster ? Self.posterWidth : Self.cardWidth }
+    private var height: CGFloat { poster ? Self.posterHeight : Self.cardHeight }
+
+    var body: some View {
+        Button {
+            // Каркас: карточки без данных, открывать нечего.
+        } label: {
+            RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                .fill(Theme.Palette.surface)
+                .frame(width: width, height: height)
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                        .strokeBorder(Theme.Palette.focusRing, lineWidth: Theme.Metrics.focusRing)
+                        .opacity(focused ? 1 : 0)
+                }
+                .scaleEffect(focused ? Theme.Metrics.focusScale : 1)
+                .shadow(color: Theme.Palette.shadow, radius: focused ? 18 : 8, y: focused ? 10 : 5)
+                .animation(.easeOut(duration: 0.15), value: focused)
+                .zIndex(focused ? 1 : 0)
+        }
+        .buttonStyle(.plain)
+        .hoverEffectDisabled()
+        .focusEffectDisabled()
+        .focused($focused)
+        .frame(width: width)
     }
 }
