@@ -12,7 +12,7 @@ struct WatchedView: View {
 
     /// Та же сетка, что на главной: 6 постеров 260×390 в ряд.
     private let columns = Array(
-        repeating: GridItem(.fixed(PosterButton.width), spacing: 32, alignment: .top),
+        repeating: GridItem(.fixed(PosterButton.width), spacing: Theme.Metrics.cardSpacing, alignment: .top),
         count: 6
     )
 
@@ -21,8 +21,8 @@ struct WatchedView: View {
             // Строка синхронизации всегда на месте: видно, ушёл список в гист
             // или остался на приставке.
             Text(sync.statusText)
-                .font(.system(size: 20))
-                .foregroundStyle(.secondary)
+                .font(Theme.Text.caption)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .padding(.top, 6)
 
             if watched.list.isEmpty {
@@ -31,6 +31,7 @@ struct WatchedView: View {
                 grid
             }
         }
+        .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("Просмотрено")
         .navigationDestination(item: $details) { movie in
             DetailView(
@@ -44,12 +45,13 @@ struct WatchedView: View {
         VStack(spacing: 18) {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 76))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.Palette.textSecondary)
             Text("Пока ничего не отмечено")
-                .font(.system(size: 30))
+                .font(Theme.Text.title)
+                .foregroundStyle(Theme.Palette.textPrimary)
             Text("Отметка ставится кнопкой на странице фильма или сама собой, когда нажимаешь «Смотреть».")
-                .font(.system(size: 22))
-                .foregroundStyle(.secondary)
+                .font(Theme.Text.label)
+                .foregroundStyle(Theme.Palette.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 820)
         }
@@ -58,7 +60,7 @@ struct WatchedView: View {
 
     private var grid: some View {
         ScrollView {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: Theme.Metrics.rowSpacing) {
                 ForEach(watched.list.entries) { entry in
                     PosterButton(
                         movie: entry.movie,
@@ -70,7 +72,7 @@ struct WatchedView: View {
                     .focused($focusedID, equals: entry.id)
                 }
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, Theme.Metrics.contentPadding)
             .padding(.vertical, 12)
         }
         .focusSection()

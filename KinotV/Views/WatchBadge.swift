@@ -17,15 +17,15 @@ struct WatchBadge: View {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: size))
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.white, .green)
+                .foregroundStyle(Theme.Palette.textPrimary, Theme.Status.success)
         case let .inProgress(progress):
             ZStack {
                 Circle()
-                    .strokeBorder(Color.white.opacity(0.28), lineWidth: 3)
+                    .strokeBorder(Theme.Palette.textTertiary, lineWidth: 3)
                 Circle()
                     .trim(from: 0, to: max(progress, 0.05))
                     .stroke(
-                        Color.yellow,
+                        Theme.Status.inProgress,
                         style: StrokeStyle(lineWidth: 3, lineCap: .round)
                     )
                     // Кольцо растёт от двенадцати часов, а не от трёх.

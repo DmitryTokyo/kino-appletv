@@ -20,11 +20,11 @@ struct PlayerView: View {
 
             if let quality {
                 Text(quality)
-                    .font(.system(size: 26, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .font(Theme.Text.cardTitle)
+                    .foregroundStyle(Theme.Palette.textPrimary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(.black.opacity(0.5), in: Capsule())
+                    .background(Theme.Palette.scrim, in: Capsule())
                     .padding(.top, 28)
                     .padding(.trailing, 44)
                     .opacity(showsQuality ? 1 : 0)
