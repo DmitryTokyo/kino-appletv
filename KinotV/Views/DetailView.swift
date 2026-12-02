@@ -52,36 +52,36 @@ struct DetailView: View {
                 HStack(alignment: .top, spacing: 64) {
                     CardPoster(url: posterURL)
                         .frame(width: 340, height: 510)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel)
+                                .strokeBorder(Theme.Palette.hairline, lineWidth: 1)
                         }
-                        .shadow(color: .black.opacity(0.6), radius: 30, y: 18)
+                        .shadow(color: Theme.Palette.shadow, radius: 30, y: 18)
 
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title)
-                            .font(.system(size: 62, weight: .bold))
+                            .font(Theme.Text.hero)
                             .lineLimit(2)
 
                         if let subtitle {
                             Text(subtitle)
-                                .font(.system(size: 26))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .font(Theme.Text.body)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                                 .padding(.top, 6)
                         }
 
                         if let meta, !meta.isEmpty {
                             Text(meta)
-                                .font(.system(size: 27))
-                                .foregroundStyle(.white.opacity(0.65))
+                                .font(Theme.Text.body)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                                 .padding(.top, 20)
                         }
 
                         if let genres, !genres.isEmpty {
                             Text(genres)
-                                .font(.system(size: 24))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .font(Theme.Text.label)
+                                .foregroundStyle(Theme.Palette.textTertiary)
                                 .padding(.top, 8)
                         }
 
@@ -96,9 +96,9 @@ struct DetailView: View {
 
                         if let description = info?.description, !description.isEmpty {
                             Text(description)
-                                .font(.system(size: 25))
+                                .font(Theme.Text.body)
                                 .lineSpacing(8)
-                                .foregroundStyle(.white.opacity(0.82))
+                                .foregroundStyle(Theme.Palette.textPrimary)
                                 .frame(maxWidth: 980, alignment: .leading)
                                 .padding(.top, 28)
                         } else if info == nil && status.isEmpty {
@@ -108,8 +108,8 @@ struct DetailView: View {
 
                         if let credits {
                             Text(credits)
-                                .font(.system(size: 22))
-                                .foregroundStyle(.white.opacity(0.45))
+                                .font(Theme.Text.caption)
+                                .foregroundStyle(Theme.Palette.textTertiary)
                                 .lineLimit(2)
                                 .frame(maxWidth: 980, alignment: .leading)
                                 .padding(.top, 24)
@@ -124,8 +124,8 @@ struct DetailView: View {
                         if tracks.count > 1 && seasons.isEmpty {
                             HStack(spacing: 18) {
                                 Text("Озвучка")
-                                    .font(.system(size: 22))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                    .font(Theme.Text.label)
+                                    .foregroundStyle(Theme.Palette.textTertiary)
 
                                 TrackMenu(tracks: tracks, selection: $selectedTrack)
                             }
@@ -141,6 +141,7 @@ struct DetailView: View {
                                     Label("Смотреть", systemImage: "play.fill")
                                 }
                                 .buttonStyle(.borderedProminent)
+                                .tint(Theme.Palette.accent)
                                 .controlSize(.large)
                             }
 
@@ -156,7 +157,7 @@ struct DetailView: View {
                                 HStack(spacing: 10) {
                                     if isWatched {
                                         Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(.green)
+                                            .foregroundStyle(Theme.Status.success)
                                     } else {
                                         Image(systemName: "checkmark.circle")
                                     }
@@ -171,14 +172,14 @@ struct DetailView: View {
 
                             if case let .inProgress(progress) = watchStatus {
                                 Text("Начато: \(Int(progress * 100))%")
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(.yellow)
+                                    .font(Theme.Text.caption)
+                                    .foregroundStyle(Theme.Status.inProgress)
                             }
 
                             if !status.isEmpty {
                                 Text(status)
-                                    .font(.system(size: 22))
-                                    .foregroundStyle(.white.opacity(0.6))
+                                    .font(Theme.Text.label)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
                             }
 
                             if playFailed {
@@ -191,7 +192,7 @@ struct DetailView: View {
                         .padding(.top, 36)
                     }
                 }
-                .padding(.horizontal, 80)
+                .padding(.horizontal, Theme.Metrics.contentPadding)
                 .padding(.vertical, 56)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -266,35 +267,35 @@ struct DetailView: View {
     private var seasonTrigger: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Сезоны")
-                .font(.system(size: 22))
-                .foregroundStyle(.white.opacity(0.45))
+                .font(Theme.Text.label)
+                .foregroundStyle(Theme.Palette.textTertiary)
 
             Button(action: openSeasonMenu) {
                 HStack(spacing: 14) {
                     Text(seasonNumber.map { "Сезон \($0)" } ?? "Сезон")
-                        .font(.system(size: 25, weight: .semibold))
+                        .font(Theme.Text.title)
 
                     if let count = currentSeason?.episodes.count {
                         Text("\(count) серий")
-                            .font(.system(size: 20))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .font(Theme.Text.caption)
+                            .foregroundStyle(Theme.Palette.textSecondary)
                     }
 
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .font(Theme.Text.caption.weight(.semibold))
+                        .foregroundStyle(Theme.Palette.icon)
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 14)
                 .background(
-                    .white.opacity(seasonTriggerFocused ? 0.2 : 0.08),
-                    in: RoundedRectangle(cornerRadius: 12)
+                    seasonTriggerFocused ? Theme.Palette.surfaceFocused : Theme.Palette.surface,
+                    in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel)
                 )
                 .overlay {
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel)
                         .strokeBorder(
-                            .white.opacity(seasonTriggerFocused ? 0.85 : 0.14),
-                            lineWidth: seasonTriggerFocused ? 3 : 1
+                            seasonTriggerFocused ? Theme.Palette.focusRing : Theme.Palette.hairline,
+                            lineWidth: seasonTriggerFocused ? Theme.Metrics.focusRing : 1
                         )
                 }
             }
@@ -309,12 +310,12 @@ struct DetailView: View {
     /// иначе стрелка уводила бы в сетку серий за панелью.
     private var seasonSheet: some View {
         ZStack {
-            Color.black.opacity(0.6)
+            Theme.Palette.scrim
                 .ignoresSafeArea()
 
             VStack(alignment: .leading, spacing: 6) {                Text("Сезон")
-                    .font(.system(size: 24))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .font(Theme.Text.menuItem)
+                    .foregroundStyle(Theme.Palette.textSecondary)
                     .padding(.horizontal, 18)
                     .padding(.bottom, 8)
 
@@ -324,26 +325,26 @@ struct DetailView: View {
                     } label: {
                         HStack(spacing: 16) {
                             Text("Сезон \(season.number)")
-                                .font(.system(
-                                    size: 27,
-                                    weight: focusedMenuSeason == season.number ? .semibold : .regular
-                                ))
+                                .font(Theme.Text.title)
+                                .fontWeight(focusedMenuSeason == season.number ? .semibold : .regular)
 
                             Spacer(minLength: 40)
 
                             Text("\(season.episodes.count) серий")
-                                .font(.system(size: 21))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .font(Theme.Text.caption)
+                                .foregroundStyle(Theme.Palette.textSecondary)
 
                             Image(systemName: "checkmark")
-                                .font(.system(size: 20, weight: .semibold))
+                                .font(Theme.Text.caption.weight(.semibold))
                                 .opacity(season.number == seasonNumber ? 1 : 0)
                         }
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
                         .background(
-                            .white.opacity(focusedMenuSeason == season.number ? 0.22 : 0.04),
-                            in: RoundedRectangle(cornerRadius: 10)
+                            focusedMenuSeason == season.number
+                                ? Theme.Palette.surfaceFocused
+                                : .clear,
+                            in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
                         )
                     }
                     .buttonStyle(.plain)
@@ -354,10 +355,10 @@ struct DetailView: View {
             }
             .padding(20)
             .frame(width: 520)
-            .background(.black.opacity(0.94), in: RoundedRectangle(cornerRadius: 18))
+            .background(Theme.Palette.sidebar, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusSheet))
             .overlay {
-                RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.Metrics.radiusSheet)
+                    .strokeBorder(Theme.Palette.hairline, lineWidth: 1)
             }
             .onExitCommand(perform: closeSeasonMenu)
         }
@@ -376,8 +377,8 @@ struct DetailView: View {
     private func seasonHeader(_ season: Season) -> some View {
         HStack(spacing: 22) {
             Text("Сезон \(season.number) · \(season.episodes.count) серий")
-                .font(.system(size: 22))
-                .foregroundStyle(.white.opacity(0.7))
+                .font(Theme.Text.label)
+                .foregroundStyle(Theme.Palette.textSecondary)
 
             Spacer(minLength: 0)
         }
@@ -385,10 +386,10 @@ struct DetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // Фон обязателен: под приклеенной шапкой прокручиваются карточки.
         .background {
-            Color.black.opacity(0.72)
+            Theme.Palette.background.opacity(0.92)
                 .overlay(alignment: .bottom) {
                     Rectangle()
-                        .fill(.white.opacity(0.08))
+                        .fill(Theme.Palette.hairline)
                         .frame(height: 1)
                 }
         }
@@ -429,7 +430,7 @@ struct DetailView: View {
     }
 
     private var episodeColumns: [GridItem] {
-        // Пять, а не шесть: справа от постера остаётся 1356 pt (1920 − 2×80 −
+        // Пять, а не шесть: справа от постера остаётся 1396 pt (1920 − 2×60 −
         // 340 − 64), а шесть карточек по 240 pt со спаями дают 1560 — шестая
         // обрезалась краем. Пять (1296 pt) влезают ровно.
         Array(repeating: GridItem(.fixed(EpisodeCard.width), spacing: 24, alignment: .top), count: 5)
@@ -532,22 +533,22 @@ private struct EpisodeCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(.white.opacity(isFocused ? 0.2 : 0.08))
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                        .fill(isFocused ? Theme.Palette.surfaceFocused : Theme.Palette.surface)
 
                     HStack(spacing: 16) {
                         Text("\(episode.number)")
-                            .font(.system(size: 56, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .font(Theme.Text.number)
+                            .foregroundStyle(Theme.Palette.textPrimary)
                             .frame(minWidth: 54, alignment: .trailing)
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Серия \(episode.number)")
-                                .font(.system(size: 21))
+                                .font(Theme.Text.label)
                             if let duration = episode.duration {
                                 Text(duration)
-                                    .font(.system(size: 18))
-                                    .foregroundStyle(.white.opacity(0.6))
+                                    .font(Theme.Text.caption)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
                             }
                         }
                     }
@@ -555,21 +556,21 @@ private struct EpisodeCard: View {
                 }
                 .frame(width: Self.width, height: 124)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
                         .strokeBorder(
-                            .white.opacity(isFocused ? 0.85 : 0.1),
-                            lineWidth: isFocused ? 3 : 1
+                            isFocused ? Theme.Palette.focusRing : Theme.Palette.hairline,
+                            lineWidth: isFocused ? Theme.Metrics.focusRing : 1
                         )
                 }
 
                 Text(episode.title ?? "Серия \(episode.number)")
-                    .font(.system(size: 20))
+                    .font(Theme.Text.caption)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                    .foregroundStyle(.white.opacity(isFocused ? 0.95 : 0.6))
+                    .foregroundStyle(isFocused ? Theme.Palette.textPrimary : Theme.Palette.textTertiary)
             }
             .frame(width: Self.width, alignment: .leading)
-            .scaleEffect(isFocused ? 1.04 : 1)
+            .scaleEffect(isFocused ? Theme.Metrics.focusScale : 1)
             .animation(.easeOut(duration: 0.15), value: isFocused)
         }
         .buttonStyle(.plain)

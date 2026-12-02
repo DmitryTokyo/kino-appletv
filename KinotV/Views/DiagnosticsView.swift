@@ -16,10 +16,10 @@ struct DiagnosticsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text(config.name).font(.system(size: 44, weight: .bold))
+                Text(config.name).font(Theme.Text.screenTitle)
                 Text("\(baseURL.absoluteString) · запрос «\(query)»")
-                    .font(.system(size: 22))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Text.label)
+                    .foregroundStyle(Theme.Palette.textSecondary)
 
                 if let report {
                     overall(report)
@@ -43,9 +43,10 @@ struct DiagnosticsView: View {
                 }
                 .padding(.top, 12)
             }
-            .padding(60)
+            .padding(Theme.Metrics.contentPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("Диагностика")
         .task { await run() }
     }
@@ -54,15 +55,15 @@ struct DiagnosticsView: View {
     private func overall(_ report: RecipeReport) -> some View {
         if report.isOk {
             Label("Цепочка проходит целиком", systemImage: "checkmark.seal.fill")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.green)
+                .font(Theme.Text.heading)
+                .foregroundStyle(Theme.Status.success)
         } else {
             Label(
                 "Упало: \(report.failedSteps.map(\.name).joined(separator: ", "))",
                 systemImage: "exclamationmark.triangle.fill"
             )
-            .font(.system(size: 24, weight: .semibold))
-            .foregroundStyle(.red)
+            .font(Theme.Text.heading)
+            .foregroundStyle(Theme.Status.error)
         }
     }
 
@@ -73,16 +74,16 @@ struct DiagnosticsView: View {
                 .foregroundStyle(color(step.state))
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
-                Text(step.name).font(.system(size: 23, weight: .semibold))
+                Text(step.name).font(Theme.Text.heading)
                 Text(step.detail)
-                    .font(.system(size: 20))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Text.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             Spacer()
             if step.millis > 0 {
                 Text("\(step.millis) мс")
-                    .font(.system(size: 18))
-                    .foregroundStyle(.tertiary)
+                    .font(Theme.Text.caption)
+                    .foregroundStyle(Theme.Palette.textTertiary)
             }
         }
         .padding(.vertical, 6)
@@ -98,9 +99,9 @@ struct DiagnosticsView: View {
 
     private func color(_ state: RecipeStep.State) -> Color {
         switch state {
-        case .ok: return .green
-        case .failed: return .red
-        case .skipped: return .secondary
+        case .ok: return Theme.Status.success
+        case .failed: return Theme.Status.error
+        case .skipped: return Theme.Palette.textSecondary
         }
     }
 

@@ -16,19 +16,19 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                Text("Настройки").font(.system(size: 44, weight: .bold))
+                Text("Настройки").font(Theme.Text.screenTitle)
                 Text("Значения по умолчанию — config/sources.json в бандле")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.secondary)
+                    .font(Theme.Text.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
 
                 if let error = store.loadError {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.Status.error)
                 }
 
                 if draft.sources.isEmpty {
                     Text("В конфиге нет источников. Проверь config/sources.json.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.Palette.textSecondary)
                 }
 
                 ForEach($draft.sources) { $source in
@@ -41,6 +41,7 @@ struct SettingsView: View {
                         saved = true
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(Theme.Palette.accent)
 
                     Button("Сбросить") {
                         store.reset()
@@ -49,14 +50,15 @@ struct SettingsView: View {
                     }
 
                     if saved {
-                        Text("Сохранено").foregroundStyle(.green)
+                        Text("Сохранено").foregroundStyle(Theme.Status.success)
                     }
                 }
                 .padding(.top, 8)
             }
-            .padding(60)
+            .padding(Theme.Metrics.contentPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .background(Theme.Palette.background.ignoresSafeArea())
         .navigationTitle("Настройки")
         .onAppear {
             guard !loaded else { return }
@@ -75,15 +77,15 @@ struct SettingsView: View {
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Зеркала сайта").font(.system(size: 22, weight: .semibold))
+                Text("Зеркала сайта").font(Theme.Text.heading)
                 ForEach(Array(source.wrappedValue.baseURLs.enumerated()), id: \.offset) { index, url in
                     HStack(spacing: 20) {
                         Text(index == 0 ? "основной" : "зеркало")
-                            .font(.system(size: 18))
-                            .foregroundStyle(index == 0 ? .green : .secondary)
+                            .font(Theme.Text.caption)
+                            .foregroundStyle(index == 0 ? Theme.Status.success : Theme.Palette.textSecondary)
                             .frame(width: 110, alignment: .leading)
                         Text(url)
-                            .font(.system(size: 22, design: .monospaced))
+                            .font(Theme.Text.mono)
                         Spacer()
                         if index > 0 {
                             Button("Сделать основным") {
@@ -124,7 +126,7 @@ struct SettingsView: View {
             .frame(maxWidth: 700)
 
             VStack(alignment: .leading, spacing: 12) {
-                Text("Пути и шаблоны").font(.system(size: 22, weight: .semibold))
+                Text("Пути и шаблоны").font(Theme.Text.heading)
                 TextField(
                     "Шаблон поиска, {query} — запрос",
                     text: Binding(
@@ -151,12 +153,12 @@ struct SettingsView: View {
                 }
             } else {
                 Text("Нет ни одного адреса — источник не работает")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.red)
+                    .font(Theme.Text.caption)
+                    .foregroundStyle(Theme.Status.error)
             }
         }
         .padding(24)
-        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel))
     }
 }
 

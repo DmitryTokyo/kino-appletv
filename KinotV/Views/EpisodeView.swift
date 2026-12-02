@@ -56,34 +56,34 @@ struct EpisodeView: View {
                 HStack(alignment: .top, spacing: 64) {
                     CardPoster(url: posterURL)
                         .frame(width: 340, height: 510)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel))
                         .overlay {
-                            RoundedRectangle(cornerRadius: 14)
-                                .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel)
+                                .strokeBorder(Theme.Palette.hairline, lineWidth: 1)
                         }
-                        .shadow(color: .black.opacity(0.6), radius: 30, y: 18)
+                        .shadow(color: Theme.Palette.shadow, radius: 30, y: 18)
 
                     VStack(alignment: .leading, spacing: 0) {
                         Text(title)
-                            .font(.system(size: 62, weight: .bold))
+                            .font(Theme.Text.hero)
                             .lineLimit(2)
 
                         Text("Сезон \(episode.season) · Серия \(episode.number)")
-                            .font(.system(size: 32, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.9))
+                            .font(Theme.Text.sectionTitle)
+                            .foregroundStyle(Theme.Palette.textPrimary)
                             .padding(.top, 16)
 
                         if let details, !details.isEmpty {
                             Text(details)
-                                .font(.system(size: 24))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .font(Theme.Text.label)
+                                .foregroundStyle(Theme.Palette.textSecondary)
                                 .padding(.top, 8)
                         }
 
                         if let name = episode.title, !name.isEmpty {
                             Text(name)
-                                .font(.system(size: 27))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .font(Theme.Text.title)
+                                .foregroundStyle(Theme.Palette.textPrimary)
                                 .frame(maxWidth: 980, alignment: .leading)
                                 .padding(.top, 18)
                         }
@@ -91,8 +91,8 @@ struct EpisodeView: View {
                         if episode.tracks.count > 1 {
                             HStack(spacing: 18) {
                                 Text("Озвучка")
-                                    .font(.system(size: 22))
-                                    .foregroundStyle(.white.opacity(0.45))
+                                    .font(Theme.Text.label)
+                                    .foregroundStyle(Theme.Palette.textTertiary)
 
                                 TrackMenu(tracks: episode.tracks, selection: $track)
                             }
@@ -105,13 +105,14 @@ struct EpisodeView: View {
                                 Label("Смотреть", systemImage: "play.fill")
                             }
                             .buttonStyle(.borderedProminent)
+                            .tint(Theme.Palette.accent)
                             .controlSize(.large)
                             .focused($focus, equals: .play)
 
                             if !status.isEmpty {
                                 Text(status)
-                                    .font(.system(size: 22))
-                                    .foregroundStyle(.white.opacity(0.6))
+                                    .font(Theme.Text.label)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
                             }
 
                             if playFailed {
@@ -124,7 +125,7 @@ struct EpisodeView: View {
                         .padding(.top, 34)
                     }
                 }
-                .padding(.horizontal, 80)
+                .padding(.horizontal, Theme.Metrics.contentPadding)
                 .padding(.vertical, 56)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
