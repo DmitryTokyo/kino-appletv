@@ -75,6 +75,8 @@ enum Theme {
 
     /// Радиусы, поля и фокус.
     enum Metrics {
+        /// Ширина постоянного сайдбара: 300 pt из 1920 (#9).
+        static let sidebarWidth: CGFloat = 300
         /// Поля контента слева и справа.
         static let contentPadding: CGFloat = 60
         /// Между карточками в ряду.
