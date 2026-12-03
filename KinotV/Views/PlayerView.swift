@@ -3,6 +3,9 @@ import SwiftUI
 
 struct PlayerView: View {
     let stream: ResolvedStream
+    /// Имя выбранных субтитров: `nil` — выключены. Дорожки берутся из
+    /// `stream.subtitles`, а системное меню плеера позволяет менять их на ходу.
+    var subtitle: String? = nil
     /// Доля просмотра 0…1: плеер сообщает её раз в пять секунд, пока идёт видео.
     var onProgress: ((Double) -> Void)? = nil
 
@@ -13,7 +16,7 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
-            VideoPlayerController(stream: stream, onProgress: onProgress) { size in
+            VideoPlayerController(stream: stream, subtitle: subtitle, onProgress: onProgress) { size in
                 quality = StreamQuality.label(forWidth: Int(size.width))
             }
             .ignoresSafeArea()
@@ -44,11 +47,12 @@ struct PlayerView: View {
 /// Готовый системный плеер: перемотка, инфопанель, выбор дорожек — всё из коробки.
 private struct VideoPlayerController: UIViewControllerRepresentable {
     let stream: ResolvedStream
+    let subtitle: String?
     let onProgress: ((Double) -> Void)?
     let onSize: ((CGSize) -> Void)?
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(stream: stream, onProgress: onProgress, onSize: onSize)
+        Coordinator(stream: stream, subtitle: subtitle, onProgress: onProgress, onSize: onSize)
     }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
@@ -73,15 +77,28 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         /// Локальный прокси для HLS: держим, пока жив плеер, — он живёт до
         /// `deinit` координатора и останавливается там же.
         let server: LocalStreamServer?
+        private let subtitle: String?
         private let onProgress: ((Double) -> Void)?
         private let onSize: ((CGSize) -> Void)?
         private weak var player: AVPlayer?
         private var observer: Any?
         private var sizeTimer: Timer?
 
-        init(stream: ResolvedStream, onProgress: ((Double) -> Void)?, onSize: ((CGSize) -> Void)?) {
+        init(
+            stream: ResolvedStream,
+            subtitle: String?,
+            onProgress: ((Double) -> Void)?,
+            onSize: ((CGSize) -> Void)?
+        ) {
             let isHLS = stream.url.pathExtension.lowercased() == "m3u8"
-            self.server = isHLS ? LocalStreamServer(remoteURL: stream.url) : nil
+            self.server = isHLS
+                ? LocalStreamServer(
+                    remoteURL: stream.url,
+                    subtitles: stream.subtitles,
+                    duration: stream.duration
+                )
+                : nil
+            self.subtitle = subtitle
             self.onProgress = onProgress
             self.onSize = onSize
         }
@@ -89,6 +106,7 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         func start(player: AVPlayer, stream: ResolvedStream) {
             self.player = player
             if stream.audio != nil { selectAudio(stream, in: player) }
+            if !stream.subtitles.isEmpty { selectSubtitles(in: player) }
             observer = player.addPeriodicTimeObserver(
                 forInterval: CMTime(seconds: 5, preferredTimescale: 600),
                 queue: .main
@@ -132,6 +150,24 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
                       let index = stream.audioOption(optionsCount: group.options.count)
                 else { return }
                 item.select(group.options[index], in: group)
+            }
+        }
+
+        /// Субтитры — по имени дорожки: оно приходит из плейлиста источника и
+        /// уходит в `NAME` группы `EXT-X-MEDIA`, которую добавляет прокси.
+        /// Ничего не выбрано — выключаем, иначе системное меню само включит
+        /// то, что посчитает подходящим по языку.
+        private func selectSubtitles(in player: AVPlayer) {
+            guard let item = player.currentItem else { return }
+            let name = subtitle
+            Task { @MainActor in
+                guard let group = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+                else { return }
+                if let name, let option = group.options.first(where: { $0.displayName == name }) {
+                    item.select(option, in: group)
+                } else if group.allowsEmptySelection {
+                    item.select(nil, in: group)
+                }
             }
         }
     }

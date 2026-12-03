@@ -12,6 +12,8 @@ struct DetailView: View {
     @State private var info: MovieInfo?
     @State private var tracks: [Track] = []
     @State private var selectedTrack: Track?
+    @State private var subtitles: [Track] = []
+    @State private var selectedSubtitle: Track?
     @State private var seasons: [Season] = []
     /// Выбранный сезон. Храним номер, а не сезон: список сезонов перезагружается,
     /// и копия структуры устарела бы молча.
@@ -34,6 +36,9 @@ struct DetailView: View {
     /// Отметка «просмотрено» живёт в UserDefaults, поэтому переживает
     /// переподпись и перезапуск.
     @ObservedObject private var watched = WatchedStore.shared
+    /// Озвучка и субтитры запоминаются на фильм целиком: у сериала один выбор
+    /// на все серии, и при следующем заходе меню показывает его же.
+    @ObservedObject private var playback = PlaybackStore.shared
     private var watchStatus: WatchStatus { watched.status(of: movie) }
     /// У сериала кнопка «Просмотрено» относится к открытому сезону, а не
     /// ко всему сериалу: сериал целиком отмечать больше нечем.
@@ -122,22 +127,16 @@ struct DetailView: View {
                                 .padding(.top, 24)
                         }
 
+                        if tracks.count > 1 || !subtitles.isEmpty {
+                            trackChoices
+                                .frame(maxWidth: 980, alignment: .leading)
+                                .padding(.top, 26)
+                        }
+
                         if !seasons.isEmpty {
                             series
                                 .frame(maxWidth: 1560, alignment: .leading)
                                 .padding(.top, 34)
-                        }
-
-                        if tracks.count > 1 && seasons.isEmpty {
-                            HStack(spacing: 18) {
-                                Text("Озвучка")
-                                    .font(Theme.Text.label)
-                                    .foregroundStyle(Theme.Palette.textTertiary)
-
-                                TrackMenu(tracks: tracks, selection: $selectedTrack)
-                            }
-                            .frame(maxWidth: 980, alignment: .leading)
-                            .padding(.top, 26)
                         }
 
                         HStack(spacing: 24) {
@@ -210,6 +209,14 @@ struct DetailView: View {
         }
         .animation(.easeOut(duration: 0.15), value: seasonMenuOpen)
         .task { await load() }
+        // Возврат с экрана серии: там могли выбрать другую озвучку.
+        .onAppear { syncChoices() }
+        .onChange(of: selectedTrack) { _, track in
+            playback.setAudio(track?.id, for: movie)
+        }
+        .onChange(of: selectedSubtitle) { _, subtitle in
+            playback.setSubtitles(subtitle?.id, for: movie)
+        }
         .navigationDestination(item: $openedEpisode) { episode in
             EpisodeView(
                 movie: movie,
@@ -225,9 +232,43 @@ struct DetailView: View {
             set: { if !$0 { stream = nil } }
         )) {
             if let stream {
-                PlayerView(stream: stream) { progress in
+                PlayerView(stream: stream, subtitle: selectedSubtitle?.title) { progress in
                     // Прогресс из плеера: 90% — фильм считается досмотренным.
                     watched.setProgress(progress, for: movie)
+                }
+            }
+        }
+    }
+
+    // MARK: - Озвучка и субтитры
+
+    /// Выбор до запуска. У сериала он один на все серии: имя дорожки, а не
+    /// номер — у каждой серии свой набор, и совпавшее имя подхватится там,
+    /// где оно есть.
+    private var trackChoices: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if tracks.count > 1 {
+                HStack(spacing: 18) {
+                    Text(seasons.isEmpty ? "Озвучка" : "Озвучка сериала")
+                        .font(Theme.Text.label)
+                        .foregroundStyle(Theme.Palette.textTertiary)
+
+                    TrackMenu(tracks: tracks, selection: $selectedTrack)
+                }
+            }
+
+            if !subtitles.isEmpty {
+                HStack(spacing: 18) {
+                    Text("Субтитры")
+                        .font(Theme.Text.label)
+                        .foregroundStyle(Theme.Palette.textTertiary)
+
+                    TrackMenu(
+                        tracks: subtitles,
+                        selection: $selectedSubtitle,
+                        emptyTitle: "Выключены",
+                        accessibilityLabel: "Субтитры"
+                    )
                 }
             }
         }
@@ -490,11 +531,20 @@ struct DetailView: View {
 
     // MARK: - Загрузка
 
+    /// Ставит меню на сохранённый выбор: первую озвучку, если выбора нет, и
+    /// сохранённые субтитры (или «Выключены»).
+    private func syncChoices() {
+        selectedTrack = tracks.first { $0.id == playback.audio(for: movie) } ?? tracks.first
+        selectedSubtitle = subtitles.first { $0.id == playback.subtitles(for: movie) }
+    }
+
     private func load() async {
         guard let source else { return }
-        // Карточка и озвучки — параллельно: это два независимых похода на сайт.
+        // Карточка, озвучки, субтитры и сезоны — параллельно: это независимые
+        // походы на сайт.
         async let infoRequest = source.info(movie)
         async let tracksRequest = source.tracks(movie)
+        async let subtitlesRequest = source.subtitles(movie)
         async let seasonsRequest = source.seasons(movie)
 
         do {
@@ -504,9 +554,10 @@ struct DetailView: View {
             status = "Описание не загрузилось"
         }
 
-        // Озвучки необязательны: без них страница работает, просто без выбора.
+        // Озвучки и субтитры необязательны: без них страница работает.
         tracks = (try? await tracksRequest) ?? []
-        selectedTrack = tracks.first
+        subtitles = (try? await subtitlesRequest) ?? []
+        syncChoices()
 
         // Сезоны есть только у сериалов; фильм просто не покажет этот блок.
         seasons = (try? await seasonsRequest) ?? []

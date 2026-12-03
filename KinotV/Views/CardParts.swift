@@ -83,9 +83,24 @@ struct RatingBadge: View {
 struct TrackMenu: View {
     let tracks: [Track]
     @Binding var selection: Track?
+    /// Пункт «ничего не выбрано». nil — меню без него (озвучка всегда какая-то).
+    var emptyTitle: String? = nil
+    var accessibilityLabel: String = "Озвучка"
 
     var body: some View {
         Menu {
+            if let emptyTitle {
+                Button {
+                    selection = nil
+                } label: {
+                    if selection == nil {
+                        Label(emptyTitle, systemImage: "checkmark")
+                    } else {
+                        Text(emptyTitle)
+                    }
+                }
+            }
+
             ForEach(tracks) { track in
                 Button {
                     selection = track
@@ -101,7 +116,7 @@ struct TrackMenu: View {
             // Без `frame(maxWidth:)`: иначе плашка растягивается на всю ширину
             // и висит пустотой после короткого названия.
             HStack(spacing: 12) {
-                Text(selection?.title ?? "Выбрать")
+                Text(selection?.title ?? emptyTitle ?? "Выбрать")
                     .font(Theme.Text.menuItem)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -111,6 +126,6 @@ struct TrackMenu: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Озвучка")
+        .accessibilityLabel(accessibilityLabel)
     }
 }

@@ -24,12 +24,16 @@ struct EpisodeView: View {
     let seasons: [Season]
 
     @State private var track: Track?
+    @State private var subtitle: Track?
     @State private var status = ""
     @State private var playFailed = false
     @State private var stream: ResolvedStream?
     @FocusState private var focus: Playback?
 
     @ObservedObject private var watched = WatchedStore.shared
+    /// Выбор озвучки и субтитров один на сериал: экран серии только показывает
+    /// сохранённое и записывает новое.
+    @ObservedObject private var playback = PlaybackStore.shared
 
     private var isWatched: Bool { watched.isWatched(episode, of: movie) }
 
@@ -94,13 +98,32 @@ struct EpisodeView: View {
                                 .padding(.top, 18)
                         }
 
-                        if episode.tracks.count > 1 {
-                            HStack(spacing: 18) {
-                                Text("Озвучка")
-                                    .font(Theme.Text.label)
-                                    .foregroundStyle(Theme.Palette.textTertiary)
+                        if episode.tracks.count > 1 || !episode.subtitles.isEmpty {
+                            VStack(alignment: .leading, spacing: 14) {
+                                if episode.tracks.count > 1 {
+                                    HStack(spacing: 18) {
+                                        Text("Озвучка")
+                                            .font(Theme.Text.label)
+                                            .foregroundStyle(Theme.Palette.textTertiary)
 
-                                TrackMenu(tracks: episode.tracks, selection: $track)
+                                        TrackMenu(tracks: episode.tracks, selection: $track)
+                                    }
+                                }
+
+                                if !episode.subtitles.isEmpty {
+                                    HStack(spacing: 18) {
+                                        Text("Субтитры")
+                                            .font(Theme.Text.label)
+                                            .foregroundStyle(Theme.Palette.textTertiary)
+
+                                        TrackMenu(
+                                            tracks: episode.subtitles,
+                                            selection: $subtitle,
+                                            emptyTitle: "Выключены",
+                                            accessibilityLabel: "Субтитры"
+                                        )
+                                    }
+                                }
                             }
                             .frame(maxWidth: 980, alignment: .leading)
                             .padding(.top, 26)
@@ -158,17 +181,35 @@ struct EpisodeView: View {
         }
         // Экран открывается ради одной кнопки — на ней и фокус.
         .defaultFocus($focus, .play)
+        // Озвучка и субтитры сериала: сохранённое подхватываем при открытии,
+        // а смена здесь применяется ко всем сериям.
+        .onAppear(perform: syncChoices)
+        .onChange(of: track) { _, choice in
+            playback.setAudio(choice?.id, for: movie)
+        }
+        .onChange(of: subtitle) { _, choice in
+            playback.setSubtitles(choice?.id, for: movie)
+        }
         .navigationDestination(isPresented: Binding(
             get: { stream != nil },
             set: { if !$0 { stream = nil } }
         )) {
             if let stream {
-                PlayerView(stream: stream) { progress in
+                PlayerView(stream: stream, subtitle: subtitle?.title) { progress in
                     // 90% серии — просмотрена эта серия, а не сериал целиком.
                     watched.setProgress(progress, episode: episode, of: movie, seasons: seasons)
                 }
             }
         }
+    }
+
+    /// Сохранённый выбор на весь сериал. Озвучки, которой у этой серии нет,
+    /// не подставляем: у каждой серии свой набор, и лучше дорожка по умолчанию,
+    /// чем чужая.
+    private func syncChoices() {
+        track = episode.tracks.first { $0.id == playback.audio(for: movie) }
+            ?? episode.tracks.first
+        subtitle = episode.subtitles.first { $0.id == playback.subtitles(for: movie) }
     }
 
     /// «49 мин · 21 ноя 2026» — что источник говорит об этой серии.

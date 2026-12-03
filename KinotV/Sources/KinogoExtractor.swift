@@ -266,6 +266,60 @@ struct KinogoExtractor {
         names.map { Track(id: $0, title: Self.plainText($0)) }
     }
 
+    /// Субтитры для меню: имена без адресов. У сериала — объединение по
+    /// сериям, у фильма — его собственный список.
+    func subtitles(pageURL: URL, baseURL: URL) async throws -> [Track] {
+        switch try await playlist(pageURL: pageURL, baseURL: baseURL) {
+        case .legacy:
+            // У старого плеера список субтитров приходит вместе с потоком:
+            // до `resolve()` имён взять неоткуда.
+            return []
+        case let .inline(_, player):
+            let items = player.isSeries
+                ? KinogoInline.subtitles(from: player.seasons)
+                : player.subtitles
+            return Self.subtitleTracks(items).map { Track(id: $0.name, title: $0.name) }
+        }
+    }
+
+    /// Субтитры из плейлиста: имя для меню и свежий адрес WebVTT.
+    static func subtitleTracks(_ items: [KinogoSubtitle]) -> [SubtitleTrack] {
+        var seen = Set<String>()
+        return items.compactMap { item in
+            guard let url = URL(string: item.url) else { return nil }
+            let name = subtitleTitle(item.name)
+            guard seen.insert(name).inserted else { return nil }
+            return SubtitleTrack(name: name, url: url)
+        }
+    }
+
+    /// Имя субтитра без номера позиции: у источника одна и та же дорожка в
+    /// разных сериях подписана по-разному — «Рус. полные - 1», «Рус. полные - 4».
+    /// Номер — место в списке этой серии, а не часть названия: без него выбор
+    /// на весь сериал не совпал бы ни с одной другой серией.
+    static func subtitleTitle(_ raw: String) -> String {
+        plainText(raw)
+            .replacingOccurrences(
+                of: #"\s*-\s*\d+$"#,
+                with: "",
+                options: .regularExpression
+            )
+    }
+
+    /// Субтитры из ответа старого плеера: `[Русский]/static/subtitle/…/rus.vtt`
+    /// через запятую. Путь относительный — собираем от хоста плеера.
+    static func subtitleTracks(_ field: String?, base: URL) -> [SubtitleTrack] {
+        guard let field, !field.isEmpty else { return [] }
+        return field.split(separator: ",").compactMap { entry in
+            guard entry.hasPrefix("["), let close = entry.firstIndex(of: "]") else { return nil }
+            let name = String(entry[entry.index(after: entry.startIndex)..<close])
+            let path = String(entry[entry.index(after: close)...])
+            guard !name.isEmpty, !path.isEmpty,
+                  let url = URL(string: path, relativeTo: base)?.absoluteURL else { return nil }
+            return SubtitleTrack(name: subtitleTitle(name), url: url)
+        }
+    }
+
     /// Сезоны сериала. Пусто — фильм или старый плеер: там сезоны лежат в
     /// дереве озвучек, и разбирать его в сезоны мы не берёмся.
     func seasons(pageURL: URL, baseURL: URL) async throws -> [Season] {
@@ -296,23 +350,36 @@ struct KinogoExtractor {
             }
             let stream = try await loadStream(picked.track, playerURL: playerURL)
             guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
-            return ResolvedStream(url: streamURL, headers: Self.headers(for: playerURL, config: config))
+            let origin = URL(string: "https://\(playerURL.host ?? config.playerHosts.first ?? "")")
+            return ResolvedStream(
+                url: streamURL,
+                headers: Self.headers(for: playerURL, config: config),
+                subtitles: Self.subtitleTracks(stream.subtitle, base: origin ?? playerURL),
+                duration: stream.duration
+            )
 
         case let .inline(playerURL, player):
             let file: String
             // Дорожки берём той серии, которую играем: у фильма — его мастера.
             let names: [String]
+            let subtitles: [KinogoSubtitle]
+            var duration: Double?
             if let episodeID {
                 guard let episode = Self.episode(for: episodeID, in: player),
                       let hls = episode.hls else { throw KinogoError.episodeNotFound }
                 file = hls
                 names = episode.audioNames
+                subtitles = episode.subtitles
+                duration = episode.duration
             } else if let film = player.film {
                 file = film
                 names = player.audioNames
+                subtitles = player.subtitles
             } else if let first = Self.firstEpisode(of: player), let hls = first.hls {
                 file = hls
                 names = first.audioNames
+                subtitles = first.subtitles
+                duration = first.duration
             } else {
                 throw KinogoError.playlistEmpty
             }
@@ -321,7 +388,9 @@ struct KinogoExtractor {
                 url: streamURL,
                 headers: Self.headers(for: playerURL, config: config),
                 audio: Self.audioIndex(trackID, names: names),
-                audioCount: names.count
+                audioCount: names.count,
+                subtitles: Self.subtitleTracks(subtitles),
+                duration: duration
             )
         }
     }
@@ -381,7 +450,9 @@ struct KinogoExtractor {
                             title: meta?.title,
                             date: meta?.date,
                             duration: humanDuration(seconds: episode.duration),
-                            tracks: audioTracks(episode.audioNames)
+                            tracks: audioTracks(episode.audioNames),
+                            subtitles: subtitleTracks(episode.subtitles)
+                                .map { Track(id: $0.name, title: $0.name) }
                         )
                     }
                 return Season(number: season.season, episodes: episodes)

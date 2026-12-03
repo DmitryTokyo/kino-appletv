@@ -29,6 +29,14 @@ struct ResolveChainTests {
         )
         #expect(stream.headers["Referer"] == "https://cinemar.cc/")
         #expect(stream.headers["User-Agent"] == HTTP.defaultUserAgent)
+        // Старый плеер отдаёт субтитры в ответе API: имена и пути `.vtt`.
+        #expect(stream.subtitles.map(\.name) == ["Русский", "English"])
+        #expect(
+            stream.subtitles.first?.url.absoluteString
+                == "https://cinemar.cc/static/subtitle/560/45560/"
+                + "1ee41bbab1a27ed65c3725f8f9db7488782a4ff7/rus.vtt"
+        )
+        #expect(stream.duration == 8220)
     }
 
     @Test("Три запроса: страница, embed, API — с нужными Referer")

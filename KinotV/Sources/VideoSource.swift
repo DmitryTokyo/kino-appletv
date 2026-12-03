@@ -20,6 +20,17 @@ struct Track: Identifiable, Hashable {
     let title: String
 }
 
+/// Дорожка субтитров: имя в меню и свежий адрес WebVTT.
+///
+/// Адрес живёт около часа, как и ссылка на поток: он приходит из `resolve()`.
+/// Хранить его между запусками нельзя — перед каждым запуском берём новый.
+struct SubtitleTrack: Identifiable, Hashable {
+    let name: String
+    let url: URL
+
+    var id: String { name }
+}
+
 /// Сезон сериала: номер и серии по порядку.
 ///
 /// Сезон — не запись в плейлисте, а группировка: у источника серии лежат
@@ -49,6 +60,9 @@ struct Episode: Identifiable, Hashable {
     /// Озвучки именно этой серии. У источника набор и порядок у серий разные,
     /// поэтому список серии нельзя подменить списком сериала.
     var tracks: [Track] = []
+    /// Субтитры именно этой серии. Здесь только имена: адреса WebVTT
+    /// короткоживущие и приходят заново в `resolve()`.
+    var subtitles: [Track] = []
 }
 
 struct ResolvedStream {
@@ -63,6 +77,11 @@ struct ResolvedStream {
     var audio: Int? = nil
     /// Сколько дорожек звука было в источнике, когда выбирали `audio`.
     var audioCount: Int? = nil
+    /// Все субтитры серии или фильма со свежими адресами WebVTT.
+    /// Пусто — у источника субтитров нет (или это прямая ссылка).
+    var subtitles: [SubtitleTrack] = []
+    /// Длительность потока в секундах: по ней строится дорожка субтитров в HLS.
+    var duration: Double? = nil
 
     /// Номер дорожки для плеера: только если список дорожек не разъехался.
     ///
@@ -82,6 +101,8 @@ protocol VideoSource {
     func tracks(_ movie: Movie) async throws -> [Track]
     /// Сезоны сериала. Пусто — это фильм или источник не делит на сезоны.
     func seasons(_ movie: Movie) async throws -> [Season]
+    /// Субтитры фильма или объединение по сериям. Пусто — их нет.
+    func subtitles(_ movie: Movie) async throws -> [Track]
     /// Поток серии и/или выбранной озвучки; `nil` — то, что источник считает
     /// первым: у фильма первая озвучка, у сериала первая серия.
     func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream
@@ -94,6 +115,7 @@ extension VideoSource {
     func info(_ movie: Movie) async throws -> MovieInfo? { nil }
     func tracks(_ movie: Movie) async throws -> [Track] { [] }
     func seasons(_ movie: Movie) async throws -> [Season] { [] }
+    func subtitles(_ movie: Movie) async throws -> [Track] { [] }
 
     /// Самый частый вызов: играем то, что источник считает первым.
     func resolve(_ movie: Movie) async throws -> ResolvedStream {
