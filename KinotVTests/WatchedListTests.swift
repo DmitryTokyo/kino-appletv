@@ -201,4 +201,199 @@ struct WatchedListTests {
         let merged = WatchedList.merged(local, remote)
         #expect(merged.entries[0].progress == 0.8)
     }
+
+    // MARK: - Сериалы
+
+    /// Два сезона: 2 и 3 серии — всего пять.
+    private func seasons() -> [Season] {
+        [
+            Season(number: 1, episodes: [
+                episode(1, 1), episode(1, 2),
+            ]),
+            Season(number: 2, episodes: [
+                episode(2, 1), episode(2, 2), episode(2, 3),
+            ]),
+        ]
+    }
+
+    private func episode(_ season: Int, _ number: Int) -> Episode {
+        Episode(
+            id: "\(season):\(number)",
+            season: season,
+            number: number,
+            title: nil,
+            date: nil,
+            duration: nil
+        )
+    }
+
+    private func series(_ id: String = "serial") -> WatchedEntry {
+        WatchedEntry(
+            id: id,
+            title: "Сериал",
+            sourceName: "Kinogo",
+            pageURL: page,
+            // Секунды целые: ISO 8601 доли не хранит, иначе round-trip не сойтись.
+            watchedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+    }
+
+    @Test("Отметка серии не трогает соседние")
+    func episodeOnly() {
+        let all = seasons()
+        var list = WatchedList()
+
+        list.toggle(all[0].episodes[0], of: series(), seasons: all)
+
+        #expect(list.isWatched(all[0].episodes[0], of: "serial"))
+        #expect(!list.isWatched(all[0].episodes[1], of: "serial"))
+        // Одна серия из пяти — доля 0.2, а не «просмотрено».
+        #expect(list.status(of: "serial") == .inProgress(0.2))
+        #expect(list.entries[0].seasonCounts == ["1": 2, "2": 3])
+    }
+
+    @Test("Сезон просмотрен, когда отмечены все его серии")
+    func seasonWatched() {
+        let all = seasons()
+        var list = WatchedList()
+
+        list.setSeason(all[0], watched: true, of: series(), seasons: all)
+
+        #expect(list.isWatched(all[0], of: "serial"))
+        #expect(!list.isWatched(all[1], of: "serial"))
+        #expect(list.status(of: "serial") == .inProgress(0.4))
+
+        // Снял одну — сезон снова частичный.
+        list.toggle(all[0].episodes[1], of: series(), seasons: all)
+        #expect(!list.isWatched(all[0], of: "serial"))
+        #expect(list.status(of: "serial") == .inProgress(0.2))
+    }
+
+    @Test("Все серии всех сезонов — сериал просмотрен")
+    func seriesWatched() {
+        let all = seasons()
+        var list = WatchedList()
+
+        for season in all {
+            list.setSeason(season, watched: true, of: series(), seasons: all)
+        }
+
+        #expect(list.status(of: "serial") == .watched)
+    }
+
+    @Test("Карточка открывается на первом недосмотренном сезоне")
+    func firstUnwatchedSeason() {
+        let all = seasons()
+        var list = WatchedList()
+
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
+
+        // Половина первого сезона — сезон всё ещё недосмотрен, открывается он.
+        list.toggle(all[0].episodes[0], of: series(), seasons: all)
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
+
+        // Первый сезон целиком — открывается второй.
+        list.setSeason(all[0], watched: true, of: series(), seasons: all)
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 2)
+
+        // Все сезоны просмотрены — первый.
+        list.setSeason(all[1], watched: true, of: series(), seasons: all)
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
+    }
+
+    @Test("Снятие сезона снимает все его серии")
+    func seasonUnwatched() {
+        let all = seasons()
+        var list = WatchedList()
+
+        list.setSeason(all[1], watched: true, of: series(), seasons: all)
+        list.setSeason(all[1], watched: false, of: series(), seasons: all)
+
+        #expect(!list.isWatched(all[1], of: "serial"))
+        #expect(!list.contains("serial"))
+    }
+
+    @Test("90% в плеере отмечает серию, меньше — ничего")
+    func episodeProgress() {
+        let all = seasons()
+        var list = WatchedList()
+
+        list.setProgress(0.5, episode: all[0].episodes[0], of: series(), seasons: all)
+        #expect(!list.contains("serial"))
+
+        list.setProgress(0.95, episode: all[0].episodes[0], of: series(), seasons: all)
+        #expect(list.isWatched(all[0].episodes[0], of: "serial"))
+        #expect(list.status(of: "serial") == .inProgress(0.2))
+    }
+
+    @Test("Старая запись сериала целиком просмотрена до первой правки")
+    func legacySeriesEntry() throws {
+        let json = """
+        {"entries": [{"id": "77", "title": "Сериал", "sourceName": "Kinogo",
+          "pageURL": "https://kinogo.ec/serial/77.html", "watchedAt": "2026-11-28T07:56:20Z"}]}
+        """
+        let all = seasons()
+        var list = try #require(WatchedList.decoded(from: Data(json.utf8)))
+
+        #expect(list.status(of: "77") == .watched)
+        #expect(list.isWatched(all[0].episodes[0], of: "77"))
+        #expect(list.isWatched(all[1], of: "77"))
+
+        // Первая правка разворачивает запись в явный список: снимаем одну серию.
+        list.toggle(all[0].episodes[0], of: series("77"), seasons: all)
+
+        #expect(!list.isWatched(all[0].episodes[0], of: "77"))
+        #expect(list.isWatched(all[1].episodes[2], of: "77"))
+        #expect(list.status(of: "77") == .inProgress(0.8))
+    }
+
+    @Test("Слияние объединяет серии с обеих сторон")
+    func mergeEpisodes() {
+        let all = seasons()
+        var local = WatchedList()
+        local.toggle(all[0].episodes[0], of: series(), seasons: all)
+
+        var remote = WatchedList()
+        remote.toggle(all[1].episodes[0], of: series(), seasons: all)
+
+        let merged = WatchedList.merged(local, remote)
+
+        #expect(merged.entries.count == 1)
+        #expect(merged.isWatched(all[0].episodes[0], of: "serial"))
+        #expect(merged.isWatched(all[1].episodes[0], of: "serial"))
+        #expect(merged.entries[0].seasonCounts == ["1": 2, "2": 3])
+        #expect(merged.status(of: "serial") == .inProgress(0.4))
+    }
+
+    @Test("Слияние старой записи «целиком» со списком серий")
+    func mergeLegacyWithEpisodes() {
+        let all = seasons()
+        var local = WatchedList()
+        local.add(WatchedEntry(id: "serial", title: "Сериал", sourceName: "Kinogo", pageURL: page))
+
+        var remote = WatchedList()
+        remote.toggle(all[0].episodes[0], of: series(), seasons: all)
+
+        let merged = WatchedList.merged(local, remote)
+
+        // Старая запись означает «все серии», значит просмотрены оба сезона.
+        #expect(merged.isWatched(all[0], of: "serial"))
+        #expect(merged.isWatched(all[1], of: "serial"))
+        #expect(merged.status(of: "serial") == .watched)
+    }
+
+    @Test("JSON переживает серии и знаменатель")
+    func seriesJSONRoundTrip() throws {
+        let all = seasons()
+        var list = WatchedList()
+        list.toggle(all[1].episodes[1], of: series(), seasons: all)
+
+        let data = try #require(list.encoded())
+        let restored = try #require(WatchedList.decoded(from: data))
+
+        #expect(restored == list)
+        let text = try #require(String(data: data, encoding: .utf8))
+        #expect(text.contains("seasonCounts"))
+        #expect(text.contains("2:2"))
+    }
 }

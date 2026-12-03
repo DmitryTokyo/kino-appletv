@@ -20,6 +20,8 @@ struct EpisodeView: View {
     /// Название фильма: серия — часть его карточки, а не отдельный фильм.
     let title: String
     let episode: Episode
+    /// Сезоны сериала: по ним считается знаменатель доли просмотра.
+    let seasons: [Season]
 
     @State private var track: Track?
     @State private var status = ""
@@ -29,20 +31,24 @@ struct EpisodeView: View {
 
     @ObservedObject private var watched = WatchedStore.shared
 
-    private enum Playback: Hashable { case play }
+    private var isWatched: Bool { watched.isWatched(episode, of: movie) }
+
+    private enum Playback: Hashable { case play, watched }
 
     init(
         movie: Movie,
         source: VideoSource?,
         posterURL: URL?,
         title: String,
-        episode: Episode
+        episode: Episode,
+        seasons: [Season]
     ) {
         self.movie = movie
         self.source = source
         self.posterURL = posterURL
         self.title = title
         self.episode = episode
+        self.seasons = seasons
         // Озвучка по умолчанию — та, что у серии первая: человек ничего не
         // выбирал, а играть что-то надо.
         _track = State(initialValue: episode.tracks.first)
@@ -109,6 +115,26 @@ struct EpisodeView: View {
                             .controlSize(.large)
                             .focused($focus, equals: .play)
 
+                            // Отметка одной серии: на карточке серии её не поставить,
+                            // там маленькая кнопка не получала фокус.
+                            Button(action: toggleWatched) {
+                                // Зелёная только галочка: цвет текста задаёт tvOS,
+                                // иначе в фокусе белое на белом.
+                                HStack(spacing: 10) {
+                                    if isWatched {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(Theme.Status.success)
+                                    } else {
+                                        Image(systemName: "checkmark.circle")
+                                    }
+                                    Text("Просмотрено")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.roundedRectangle)
+                            .controlSize(.large)
+                            .focused($focus, equals: .watched)
+
                             if !status.isEmpty {
                                 Text(status)
                                     .font(Theme.Text.label)
@@ -138,8 +164,8 @@ struct EpisodeView: View {
         )) {
             if let stream {
                 PlayerView(stream: stream) { progress in
-                    // Пока прогресс общий на фильм: по серии считается отдельно.
-                    watched.setProgress(progress, for: movie)
+                    // 90% серии — просмотрена эта серия, а не сериал целиком.
+                    watched.setProgress(progress, episode: episode, of: movie, seasons: seasons)
                 }
             }
         }
@@ -151,11 +177,15 @@ struct EpisodeView: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Отметка одной серии: ставит и снимает, сезон и сериал выводятся из серий.
+    private func toggleWatched() {
+        watched.toggle(episode, of: movie, seasons: seasons)
+    }
+
     private func play() {
         guard let source else { return }
-        // Нажал «Смотреть» — фильм попадает в список просмотренного: отметка
-        // по-прежнему одна на фильм, а не на серию.
-        watched.markWatched(movie)
+        // «Смотреть» ничего не отмечает: серия становится просмотренной по 90%
+        // в плеере, иначе один запуск делал бы просмотренным весь сериал.
         Task {
             playFailed = false
             status = "Готовлю поток…"

@@ -35,6 +35,19 @@ final class WatchedStore: ObservableObject {
         status(of: movie) == .watched
     }
 
+    func isWatched(_ episode: Episode, of movie: Movie) -> Bool {
+        list.isWatched(episode, of: movie.id)
+    }
+
+    func isWatched(_ season: Season, of movie: Movie) -> Bool {
+        list.isWatched(season, of: movie.id)
+    }
+
+    /// С какого сезона открывать карточку: первый недосмотренный.
+    func firstUnwatchedSeason(in seasons: [Season], of movie: Movie) -> Season? {
+        list.firstUnwatchedSeason(in: seasons, of: movie.id)
+    }
+
     // MARK: - Отметки
 
     func toggle(_ movie: Movie) {
@@ -58,6 +71,32 @@ final class WatchedStore: ObservableObject {
     func unmark(_ movie: Movie) {
         var next = list
         next.remove(movie.id)
+        apply(next)
+    }
+
+    // MARK: - Сериалы
+
+    /// Переключает одну серию, не открывая её экран.
+    func toggle(_ episode: Episode, of movie: Movie, seasons: [Season]) {
+        var next = list
+        next.toggle(episode, of: WatchedEntry(movie: movie), seasons: seasons)
+        guard next != list else { return }
+        apply(next)
+    }
+
+    /// Ставит или снимает отметки всех серий сезона.
+    func setSeason(_ season: Season, watched: Bool, of movie: Movie, seasons: [Season]) {
+        var next = list
+        next.setSeason(season, watched: watched, of: WatchedEntry(movie: movie), seasons: seasons)
+        guard next != list else { return }
+        apply(next)
+    }
+
+    /// Прогресс серии из плеера: 90% — серия просмотрена, сериал — нет.
+    func setProgress(_ value: Double, episode: Episode, of movie: Movie, seasons: [Season]) {
+        var next = list
+        next.setProgress(value, episode: episode, of: WatchedEntry(movie: movie), seasons: seasons)
+        guard next != list else { return }
         apply(next)
     }
 
