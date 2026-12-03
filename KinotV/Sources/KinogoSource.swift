@@ -56,6 +56,10 @@ final class KinogoSource: VideoSource {
         try await extractor.seasons(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
     }
 
+    func subtitles(_ movie: Movie) async throws -> [Track] {
+        try await extractor.subtitles(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
+    }
+
     func info(_ movie: Movie) async throws -> MovieInfo? {
         try await extractor.info(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
     }

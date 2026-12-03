@@ -28,6 +28,9 @@ struct KinogoInlineTests {
         #expect(player.audioNames.count == 15)
         #expect(player.episode(season: 1, number: 1)?.audioNames.count == 11)
         #expect(player.episode(season: 2, number: 10)?.audioNames.count == 4)
+        // У сериала субтитры лежат внутри серии: у каждой свой набор.
+        #expect(player.episode(season: 1, number: 1)?.subtitles.count == 4)
+        #expect(player.subtitles.isEmpty)
     }
 
     @Test("Фильм: мастер HLS вместо сезонов, семь озвучек")
@@ -76,6 +79,8 @@ struct KinogoInlineTests {
         #expect(first.tracks.first?.id == "Red Head Sound")
         #expect(last.tracks.count == 4)
         #expect(last.tracks.first?.id == "HDRezka Studio")
+        // Субтитры едут вместе с серией: имена есть, адресов здесь нет.
+        #expect(first.subtitles.map(\.title) == ["Укр. повні gen.", "Eng. SDH", "Eng. full", "Рус. полные"])
     }
 
     @Test("Ячейка расписания: числа разделены неразрывным пробелом")
@@ -146,6 +151,16 @@ struct InlineChainTests {
         )
     }
 
+    @Test("Субтитры сериала — объединение по сериям, по одному имени каждого")
+    func subtitleUnion() async throws {
+        let subtitles = try await KinogoExtractor(config: .kinogo(), client: try stub())
+            .subtitles(pageURL: pageURL, baseURL: baseURL)
+
+        #expect(subtitles.count == 7)
+        #expect(subtitles.first?.id == "Укр. повні gen.")
+        #expect(Set(subtitles.map(\.id)).count == subtitles.count)
+    }
+
     @Test("Серия запускается своей ссылкой, озвучка — по названию внутри серии")
     func episodeStream() async throws {
         let stub = try stub()
@@ -167,6 +182,11 @@ struct InlineChainTests {
         #expect(stream.audioCount == 11)
         #expect(stream.audioOption(optionsCount: 11) == 4)
         #expect(stream.headers["Referer"] == "https://api.datavex.ws/")
+        // Субтитры этой серии — со свежими адресами `.vtt`, а не только имена.
+        #expect(stream.subtitles.count == 4)
+        #expect(stream.subtitles.first?.name == "Укр. повні gen.")
+        #expect(stream.subtitles.allSatisfy { $0.url.pathExtension == "vtt" })
+        #expect(stream.duration == 2833)
     }
 
     @Test("Одна озвучка, разные серии — разные номера в мастере")
@@ -224,6 +244,8 @@ struct InlineChainTests {
         #expect(try await extractor.seasons(pageURL: filmPage, baseURL: baseURL).isEmpty)
         let stream = try await extractor.resolve(pageURL: filmPage, baseURL: baseURL)
         #expect(stream.url.absoluteString.contains("master.m3u8"))
+        // У этого фильма субтитров нет: меню не должно появляться пустым.
+        #expect(stream.subtitles.isEmpty)
     }
 
     @Test("Фильм: id озвучки — её название, номер считается по его списку")

@@ -74,6 +74,8 @@ targets:
       - KinotV/Sources/DirectSource.swift
       - KinotV/Sources/StreamQuality.swift
       - KinotV/Sources/SocketOptions.swift
+      - KinotV/Sources/HLSSubtitles.swift
+      - KinotV/Sources/PlaybackStore.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv.tests

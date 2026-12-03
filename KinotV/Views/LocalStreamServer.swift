@@ -22,6 +22,10 @@ final class LocalStreamServer {
 
     private let remoteURL: URL
     private let floor: Int
+    /// Субтитры, которые прокси добавляет в мастер: источник отдаёт их
+    /// отдельными `.vtt`, и без группы в HLS плеер их не видит.
+    private let subtitles: [SubtitleTrack]
+    private let duration: Double?
     private let session: URLSession
     private let queue = DispatchQueue(label: "kinotv.local-stream", attributes: .concurrent)
     private let userAgent =
@@ -30,9 +34,17 @@ final class LocalStreamServer {
     private var listenSocket: Int32 = -1
     private var stopped = false
 
-    init?(remoteURL: URL, floor: Int = StreamQuality.hdWidth, session: URLSession = .shared) {
+    init?(
+        remoteURL: URL,
+        floor: Int = StreamQuality.hdWidth,
+        subtitles: [SubtitleTrack] = [],
+        duration: Double? = nil,
+        session: URLSession = .shared
+    ) {
         self.remoteURL = remoteURL
         self.floor = floor
+        self.subtitles = subtitles
+        self.duration = duration
         self.session = session
 
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
@@ -123,6 +135,11 @@ final class LocalStreamServer {
             let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
+        // Субтитры живут только в прокси: плейлист дорожки и сам `.vtt`.
+        if let local = localPayload(for: String(parts[1])) {
+            respond(client, status: 200, contentType: local.contentType, body: local.body)
+            return
+        }
         guard let target = target(path: String(parts[1])) else {
             respond(client, status: 404, contentType: "text/plain", body: Data())
             return
@@ -172,6 +189,34 @@ final class LocalStreamServer {
         "http://127.0.0.1:\(port)/r/\(Self.encode(Data(url.absoluteString.utf8)))"
     }
 
+    /// `/s/<номер>` — плейлист дорожки субтитров, `/v/<номер>` — сам `.vtt`.
+    ///
+    /// Плейлист один на дорожку: один сегмент с картой времени. Сам `.vtt` не
+    /// переписываем, только добавляем `X-TIMESTAMP-MAP`, и качаем его через
+    /// прокси: CDN отвечает на Safari-UA, а AVFoundation ходит со своим.
+    private func localPayload(for path: String) -> (body: Data, contentType: String)? {
+        // Расширения обязательны: HLS знает сегмент субтитров по `.vtt`,
+        // а AVPlayer без него может не принять дорожку.
+        if let index = localIndex(in: path, prefix: "/s/", suffix: ".m3u8"),
+           subtitles.indices.contains(index) {
+            let address = "http://127.0.0.1:\(port)/v/\(index).vtt"
+            let playlist = HLSSubtitles.playlist(duration: duration, address: address)
+            return (Data(playlist.utf8), "application/vnd.apple.mpegurl")
+        }
+        if let index = localIndex(in: path, prefix: "/v/", suffix: ".vtt"),
+           subtitles.indices.contains(index) {
+            guard let payload = fetch(subtitles[index].url, range: nil) else { return nil }
+            let text = HLSSubtitles.timestamped(String(decoding: payload.data, as: UTF8.self))
+            return (Data(text.utf8), "text/vtt")
+        }
+        return nil
+    }
+
+    private func localIndex(in path: String, prefix: String, suffix: String) -> Int? {
+        guard path.hasPrefix(prefix), path.hasSuffix(suffix) else { return nil }
+        return Int(path.dropFirst(prefix.count).dropLast(suffix.count))
+    }
+
     /// Плейлист переписываем (адреса — на себя, у мастера — верхний вариант),
     /// сегмент отдаём как есть.
     private func body(_ payload: Payload, target: URL) -> Data {
@@ -184,7 +229,13 @@ final class LocalStreamServer {
         ) { [weak self] url in
             self?.localURL(url) ?? url.absoluteString
         }
-        return Data(rewritten.utf8)
+        guard target == remoteURL, !subtitles.isEmpty else {
+            return Data(rewritten.utf8)
+        }
+        let withSubtitles = HLSSubtitles.injecting(rewritten, tracks: subtitles) { index in
+            "http://127.0.0.1:\(self.port)/s/\(index).m3u8"
+        }
+        return Data(withSubtitles.utf8)
     }
 
     private func isPlaylist(_ payload: Payload, target: URL) -> Bool {

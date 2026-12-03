@@ -66,6 +66,8 @@ enum KinogoRecipe {
     static let inlineStream = #"hls:\s*"(https?://[^"]+)""#
     /// Имена звуковых дорожек: `"audio":{"names":[…]}` у серии и у фильма.
     static let inlineAudio = #""names":\s*(\[[^\]]*\])"#
+    /// Субтитры: `"cc":[{"url":"…vtt","name":"…"}]` у серии и у фильма.
+    static let inlineSubtitles = #""cc":"#
 
     // MARK: - Обфускация плейлиста
 

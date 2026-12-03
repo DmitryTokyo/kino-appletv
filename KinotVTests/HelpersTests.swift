@@ -21,6 +21,14 @@ struct HelpersTests {
         }
     }
 
+    @Test("Номер в конце имени субтитра — позиция, а не название")
+    func subtitleTitle() {
+        #expect(KinogoExtractor.subtitleTitle("Рус. полные - 4") == "Рус. полные")
+        #expect(KinogoExtractor.subtitleTitle("Eng. full - 12") == "Eng. full")
+        #expect(KinogoExtractor.subtitleTitle("Рус. полные") == "Рус. полные")
+        #expect(KinogoExtractor.subtitleTitle("Рус. полные - 4K") == "Рус. полные - 4K")
+    }
+
     @Test("Год в скобках в конце названия снимается")
     func yearSuffixRemoved() {
         #expect(strippingYear("Матрица (1999)") == "Матрица")

@@ -18,6 +18,8 @@ struct KinogoInline {
     /// Выбирать озвучку сериала по этому списку нельзя: у каждой серии свой
     /// набор и свой порядок, см. `KinogoEpisode.audioNames`.
     let audioNames: [String]
+    /// Субтитры фильма. У сериала они лежат в сериях: там свой набор у каждой.
+    var subtitles: [KinogoSubtitle] = []
 
     var isSeries: Bool { !seasons.isEmpty }
 
@@ -40,7 +42,8 @@ struct KinogoInline {
             seasons: seasons,
             audioNames: seasons.isEmpty
                 ? Self.audioNames(in: options)
-                : Self.audioNames(from: seasons)
+                : Self.audioNames(from: seasons),
+            subtitles: seasons.isEmpty ? Self.subtitles(in: options) : []
         )
     }
 
@@ -73,6 +76,43 @@ struct KinogoInline {
             }
         }
         return names
+    }
+
+    /// Субтитры фильма из вызова `makePlayer`.
+    ///
+    /// У сериала этот ключ лежит внутри каждой серии, поэтому для фильма
+    /// разбираем только когда сезонов нет — иначе поймали бы субтитры
+    /// первой серии и выдали их за общий список.
+    static func subtitles(in options: String) -> [KinogoSubtitle] {
+        guard let json = jsonArray(after: KinogoRecipe.inlineSubtitles, in: options) else {
+            return []
+        }
+        return (try? JSONDecoder().decode([KinogoSubtitle].self, from: Data(json.utf8))) ?? []
+    }
+
+    /// Объединение имён субтитров всех серий в порядке сезонов и серий:
+    /// у каждой серии свой набор, на карточке показываем общий выбор.
+    ///
+    /// Имена сравниваются без номера позиции (`- 1`, `- 4`): у источника это
+    /// место дорожки в списке серии, а не название. Иначе одна и та же русская
+    /// дорожка в каждой серии называлась бы по-своему, и выбор на весь сериал
+    /// не совпал бы ни с чем.
+    static func subtitles(from seasons: [KinogoSeason]) -> [KinogoSubtitle] {
+        var seen = Set<String>()
+        var result: [KinogoSubtitle] = []
+        for season in seasons.sorted(by: { $0.season < $1.season }) {
+            let episodes = season.episodes.sorted {
+                (Int($0.episode) ?? 0) < (Int($1.episode) ?? 0)
+            }
+            for episode in episodes {
+                for subtitle in episode.subtitles {
+                    let title = KinogoExtractor.subtitleTitle(subtitle.name)
+                    guard seen.insert(title).inserted else { continue }
+                    result.append(KinogoSubtitle(url: subtitle.url, name: title))
+                }
+            }
+        }
+        return result
     }
 
     // MARK: - Кусок JS-объекта
@@ -131,8 +171,18 @@ struct KinogoEpisode: Decodable {
     /// Озвучки именно этой серии: набор и порядок у серий разные, поэтому
     /// выбирать дорожку «номером в общем списке» нельзя.
     var audio: KinogoAudio? = nil
+    /// Субтитры именно этой серии: имена и адреса WebVTT. Токен в адресе
+    /// живёт около часа, поэтому ссылку берём заново в `resolve()`.
+    var cc: [KinogoSubtitle]? = nil
 
     var audioNames: [String] { audio?.names ?? [] }
+    var subtitles: [KinogoSubtitle] { cc ?? [] }
+}
+
+/// Субтитр из плейлиста datavex: `{"url":"…vtt","name":"Рус. полные - 1"}`.
+struct KinogoSubtitle: Decodable, Hashable {
+    let url: String
+    let name: String
 }
 
 /// Дорожки звука серии. `names` — человеческие названия в порядке мастер-плейлиста;
