@@ -25,6 +25,12 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
     /// Доля просмотра 0…1. Единица — досмотрели или отметили вручную.
     /// В старых записях поля нет — тогда фильм считается просмотренным.
     var progress: Double = 1
+    /// Просмотренные серии сериала: ключ `сезон:серия`. `nil` — запись о
+    /// фильме или старый формат, где сериал отмечали целиком.
+    var episodes: [String]?
+    /// Сколько серий в каждом сезоне на момент отметки: ключ — номер сезона.
+    /// Знаменатель значка: без него долю просмотренных серий не посчитать.
+    var seasonCounts: [String: Int]?
 
     init(
         id: String,
@@ -33,7 +39,9 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
         pageURL: URL,
         posterURL: URL? = nil,
         watchedAt: Date = Date(),
-        progress: Double = 1
+        progress: Double = 1,
+        episodes: [String]? = nil,
+        seasonCounts: [String: Int]? = nil
     ) {
         self.id = id
         self.title = title
@@ -42,6 +50,8 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
         self.posterURL = posterURL
         self.watchedAt = watchedAt
         self.progress = progress
+        self.episodes = episodes
+        self.seasonCounts = seasonCounts
     }
 
     init(movie: Movie, watchedAt: Date = Date(), progress: Double = 1) {
@@ -65,13 +75,65 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
         posterURL = try container.decodeIfPresent(URL.self, forKey: .posterURL)
         watchedAt = try container.decode(Date.self, forKey: .watchedAt)
         progress = try container.decodeIfPresent(Double.self, forKey: .progress) ?? 1
+        episodes = try container.decodeIfPresent([String].self, forKey: .episodes)
+        seasonCounts = try container.decodeIfPresent([String: Int].self, forKey: .seasonCounts)
     }
 
     /// Что показать рядом с названием.
+    ///
+    /// У сериала состояние считается по сериям: доля просмотренных серий —
+    /// это доля всего сериала. Старая запись без списка серий остаётся
+    /// «просмотрено», пока её не тронули.
     var status: WatchStatus {
+        if let episodes {
+            guard let seasonCounts, !seasonCounts.isEmpty else {
+                return episodes.isEmpty ? .unstarted : .watched
+            }
+            let total = seasonCounts.values.reduce(0, +)
+            if total == 0 || episodes.count >= total { return .watched }
+            if episodes.isEmpty { return .unstarted }
+            return .inProgress(Double(episodes.count) / Double(total))
+        }
         if progress >= Self.watchedThreshold { return .watched }
         if progress > Self.startedThreshold { return .inProgress(progress) }
         return .unstarted
+    }
+
+    /// Серии, выведенные из знаменателя: `{"1": 8}` → `["1:1" … "1:8"]`.
+    /// Нужны, когда старая запись «просмотрено целиком» встречается со списком.
+    static func allEpisodeIDs(in counts: [String: Int]?) -> [String] {
+        guard let counts else { return [] }
+        var ids: [String] = []
+        for (season, count) in counts where count > 0 {
+            for number in 1...count { ids.append("\(season):\(number)") }
+        }
+        return ids
+    }
+
+    /// Слияние двух записей по сериям: списки объединяются, знаменатель
+    /// берётся по большему числу серий в сезоне.
+    mutating func mergeEpisodes(from other: WatchedEntry) {
+        var counts = seasonCounts ?? [:]
+        for (season, count) in other.seasonCounts ?? [:] {
+            counts[season] = max(counts[season] ?? 0, count)
+        }
+        let mergedCounts: [String: Int]? = counts.isEmpty ? nil : counts
+
+        switch (episodes, other.episodes) {
+        case let (mine?, theirs?):
+            episodes = Array(Set(mine).union(theirs)).sorted()
+        case (nil, let theirs?):
+            // Наша сторона — старая запись «целиком»: до первой правки все
+            // серии считаются просмотренными.
+            let base = status == .watched ? Self.allEpisodeIDs(in: mergedCounts) : []
+            episodes = Array(Set(base).union(theirs)).sorted()
+        case (let mine?, nil):
+            let base = other.status == .watched ? Self.allEpisodeIDs(in: mergedCounts) : []
+            episodes = Array(Set(mine).union(base)).sorted()
+        case (nil, nil):
+            break
+        }
+        seasonCounts = mergedCounts
     }
 
     /// Досмотрели: 90% достаточно, титры и обрыв записи не мешают.
@@ -117,6 +179,109 @@ struct WatchedList: Codable, Equatable {
     func status(of id: String) -> WatchStatus {
         entries.first { $0.id == id }?.status ?? .unstarted
     }
+
+    // MARK: - Сериалы
+
+    /// Серия просмотрена. Старая запись «сериал целиком» считается
+    /// просмотренной во всех сериях, пока её не тронули.
+    func isWatched(_ episode: Episode, of id: String) -> Bool {
+        guard let entry = entries.first(where: { $0.id == id }) else { return false }
+        if let episodes = entry.episodes { return episodes.contains(episode.id) }
+        return entry.status == .watched
+    }
+
+    /// Сезон просмотрен, когда отмечены все его серии.
+    func isWatched(_ season: Season, of id: String) -> Bool {
+        guard !season.episodes.isEmpty else { return false }
+        return season.episodes.allSatisfy { isWatched($0, of: id) }
+    }
+
+    /// Поставить или снять отметку одной серии.
+    mutating func toggle(_ episode: Episode, of entry: WatchedEntry, seasons: [Season]) {
+        setEpisodes(
+            [episode.id],
+            watched: !isWatched(episode, of: entry.id),
+            of: entry,
+            seasons: seasons
+        )
+    }
+
+    /// Поставить или снять отметки всех серий сезона.
+    mutating func setSeason(
+        _ season: Season,
+        watched: Bool,
+        of entry: WatchedEntry,
+        seasons: [Season]
+    ) {
+        setEpisodes(season.episodes.map(\.id), watched: watched, of: entry, seasons: seasons)
+    }
+
+    /// Прогресс серии из плеера: по 90% серия становится просмотренной.
+    /// До порога ничего не пишем — серия просто остаётся неотмеченной.
+    mutating func setProgress(
+        _ value: Double,
+        episode: Episode,
+        of entry: WatchedEntry,
+        seasons: [Season]
+    ) {
+        guard value >= WatchedEntry.watchedThreshold else { return }
+        setEpisodes([episode.id], watched: true, of: entry, seasons: seasons)
+    }
+
+    /// Общая точка отметки серий: создаёт запись, а старую «сериал целиком»
+    /// разворачивает в явный список — иначе снятие одной серии ничего бы не
+    /// изменило, ведь у записи без списка просмотрены все серии.
+    mutating func setEpisodes(
+        _ ids: [String],
+        watched: Bool,
+        of template: WatchedEntry,
+        seasons: [Season]
+    ) {
+        let counts = Self.seasonCounts(in: seasons)
+
+        guard let index = entries.firstIndex(where: { $0.id == template.id }) else {
+            guard watched else { return }
+            var fresh = template
+            fresh.episodes = Array(Set(ids)).sorted()
+            fresh.seasonCounts = counts.isEmpty ? nil : counts
+            entries.append(fresh)
+            sort()
+            return
+        }
+
+        var entry = entries[index]
+        if entry.episodes == nil {
+            entry.episodes = entry.status == .watched ? Self.episodeIDs(in: seasons) : []
+        }
+        if !counts.isEmpty { entry.seasonCounts = counts }
+
+        var set = Set(entry.episodes ?? [])
+        if watched { set.formUnion(ids) } else { set.subtract(ids) }
+
+        // Ни одной серии — и записи нет: пустая строка в «Просмотрено» и
+        // знаменатель без отметок не нужны.
+        if set.isEmpty {
+            entries.remove(at: index)
+            return
+        }
+        entry.episodes = set.sorted()
+        entries[index] = entry
+        sort()
+    }
+
+    /// «1:1», «1:2» … по всем сезонам.
+    static func episodeIDs(in seasons: [Season]) -> [String] {
+        seasons.flatMap { $0.episodes.map(\.id) }
+    }
+
+    /// «1»: 8, «2»: 10 — знаменатель для доли на значке.
+    static func seasonCounts(in seasons: [Season]) -> [String: Int] {
+        var counts: [String: Int] = [:]
+        for season in seasons { counts[String(season.number)] = season.episodes.count }
+        return counts
+    }
+
+    // MARK: - Фильмы
 
     /// Начать или продолжить просмотр. Прогресс только растёт: вернулись к
     /// началу — кольцо не должно откатиться назад.
@@ -165,7 +330,7 @@ struct WatchedList: Codable, Equatable {
     }
 
     /// Объединение двух списков (локальный и удалённый): по каждому id
-    /// остаётся более ранняя отметка и больший прогресс, дубликаты выкидываются.
+    /// остаётся более ранняя отметка и больший прогресс, серии объединяются.
     static func merged(_ lhs: WatchedList, _ rhs: WatchedList) -> WatchedList {
         var result = lhs
         for entry in rhs.entries {
@@ -173,6 +338,7 @@ struct WatchedList: Codable, Equatable {
                 var kept = result.entries[index]
                 kept.progress = max(kept.progress, entry.progress)
                 if entry.watchedAt < kept.watchedAt { kept.watchedAt = entry.watchedAt }
+                kept.mergeEpisodes(from: entry)
                 result.entries[index] = kept
             } else {
                 result.entries.append(entry)
