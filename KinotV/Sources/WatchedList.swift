@@ -196,6 +196,13 @@ struct WatchedList: Codable, Equatable {
         return season.episodes.allSatisfy { isWatched($0, of: id) }
     }
 
+    /// Первый сезон, где отмечены не все серии: с него и продолжается просмотр.
+    /// Сезон с половиной просмотренных серий — недосмотренный. Все сезоны
+    /// просмотрены — первый.
+    func firstUnwatchedSeason(in seasons: [Season], of id: String) -> Season? {
+        seasons.first { !isWatched($0, of: id) } ?? seasons.first
+    }
+
     /// Поставить или снять отметку одной серии.
     mutating func toggle(_ episode: Episode, of entry: WatchedEntry, seasons: [Season]) {
         setEpisodes(

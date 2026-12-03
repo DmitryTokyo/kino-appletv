@@ -43,6 +43,11 @@ final class WatchedStore: ObservableObject {
         list.isWatched(season, of: movie.id)
     }
 
+    /// С какого сезона открывать карточку: первый недосмотренный.
+    func firstUnwatchedSeason(in seasons: [Season], of movie: Movie) -> Season? {
+        list.firstUnwatchedSeason(in: seasons, of: movie.id)
+    }
+
     // MARK: - Отметки
 
     func toggle(_ movie: Movie) {

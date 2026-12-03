@@ -257,10 +257,7 @@ struct DetailView: View {
                                     episode: item,
                                     isWatched: watched.isWatched(item, of: movie),
                                     focus: $focusedEpisode,
-                                    onOpen: { openedEpisode = item },
-                                    onToggle: {
-                                        watched.toggle(item, of: movie, seasons: seasons)
-                                    }
+                                    onOpen: { openedEpisode = item }
                                 )
                             }
                         }
@@ -515,8 +512,7 @@ struct DetailView: View {
         seasons = (try? await seasonsRequest) ?? []
         // Открываем первый непросмотренный сезон: у сериала это то место, где
         // человек остановился. Все просмотрены — первый, как и раньше.
-        seasonNumber = seasons.first { !watched.isWatched($0, of: movie) }?.number
-            ?? seasons.first?.number
+        seasonNumber = watched.firstUnwatchedSeason(in: seasons, of: movie)?.number
     }
 
     /// Кнопка «Просмотрено»: у фильма — вся запись, у сериала — все серии
@@ -557,10 +553,10 @@ struct DetailView: View {
     }
 }
 
-/// Серия на карточке фильма: заглушка с номером и отдельная галочка.
+/// Серия на карточке фильма: заглушка с номером и отметка просмотра.
 ///
-/// Галочка — своя кнопка, а не часть кнопки открытия: вложенную кнопку tvOS
-/// не даёт, а долгое нажатие на пульте никто не найдёт.
+/// Отметка здесь только видна, а ставится на экране серии: маленькая кнопка
+/// поверх карточки на tvOS не получала фокус, и отметить серию было нечем.
 private struct EpisodeCard: View {
     static let width: CGFloat = 240
 
@@ -569,79 +565,55 @@ private struct EpisodeCard: View {
     /// Фокус карточки приходит снаружи: сетка должна знать, какая серия открыта.
     let focus: FocusState<String?>.Binding
     let onOpen: () -> Void
-    let onToggle: () -> Void
-
-    /// Галочка фокусируется отдельно от карточки.
-    @FocusState private var checkFocused: Bool
 
     private var isFocused: Bool { focus.wrappedValue == episode.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .topTrailing) {
-                Button(action: onOpen) {
-                    ZStack(alignment: .leading) {
-                        RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
-                            .fill(isFocused ? Theme.Palette.surfaceFocused : Theme.Palette.surface)
+            Button(action: onOpen) {
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                        .fill(isFocused ? Theme.Palette.surfaceFocused : Theme.Palette.surface)
 
-                        HStack(spacing: 16) {
-                            Text("\(episode.number)")
-                                .font(Theme.Text.number)
-                                .foregroundStyle(Theme.Palette.textPrimary)
-                                .frame(minWidth: 54, alignment: .trailing)
+                    HStack(spacing: 16) {
+                        Text("\(episode.number)")
+                            .font(Theme.Text.number)
+                            .foregroundStyle(Theme.Palette.textPrimary)
+                            .frame(minWidth: 54, alignment: .trailing)
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Серия \(episode.number)")
-                                    .font(Theme.Text.label)
-                                if let duration = episode.duration {
-                                    Text(duration)
-                                        .font(Theme.Text.caption)
-                                        .foregroundStyle(Theme.Palette.textSecondary)
-                                }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Серия \(episode.number)")
+                                .font(Theme.Text.label)
+                            if let duration = episode.duration {
+                                Text(duration)
+                                    .font(Theme.Text.caption)
+                                    .foregroundStyle(Theme.Palette.textSecondary)
                             }
                         }
-                        .padding(.horizontal, 16)
                     }
-                    .frame(width: Self.width, height: 124)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
-                            .strokeBorder(
-                                isFocused ? Theme.Palette.focusRing : Theme.Palette.hairline,
-                                lineWidth: isFocused ? Theme.Metrics.focusRing : 1
-                            )
+                    .padding(.horizontal, 16)
+                }
+                .frame(width: Self.width, height: 124)
+                .overlay(alignment: .topTrailing) {
+                    if isWatched {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(Theme.Status.success)
+                            .padding(10)
                     }
                 }
-                .buttonStyle(.plain)
-                .hoverEffectDisabled()
-                .focusEffectDisabled()
-                .focused(focus, equals: episode.id)
-
-                Button(action: onToggle) {
-                    Image(systemName: isWatched ? "checkmark.circle.fill" : "checkmark.circle")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(isWatched ? Theme.Status.success : Theme.Palette.textTertiary)
-                        .frame(width: 34, height: 34)
-                        .background(
-                            checkFocused ? Theme.Palette.surfaceFocused : Theme.Palette.surface.opacity(0.85),
-                            in: Circle()
+                .overlay {
+                    RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
+                        .strokeBorder(
+                            isFocused ? Theme.Palette.focusRing : Theme.Palette.hairline,
+                            lineWidth: isFocused ? Theme.Metrics.focusRing : 1
                         )
-                        .overlay {
-                            Circle()
-                                .strokeBorder(
-                                    checkFocused ? Theme.Palette.focusRing : Theme.Palette.hairline,
-                                    lineWidth: checkFocused ? Theme.Metrics.focusRing : 1
-                                )
-                        }
                 }
-                .buttonStyle(.plain)
-                .hoverEffectDisabled()
-                .focusEffectDisabled()
-                .focused($checkFocused)
-                .padding(10)
-                .accessibilityLabel(
-                    isWatched ? "Снять отметку с серии" : "Отметить серию просмотренной"
-                )
             }
+            .buttonStyle(.plain)
+            .hoverEffectDisabled()
+            .focusEffectDisabled()
+            .focused(focus, equals: episode.id)
 
             Text(episode.title ?? "Серия \(episode.number)")
                 .font(Theme.Text.caption)

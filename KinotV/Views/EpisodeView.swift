@@ -31,7 +31,9 @@ struct EpisodeView: View {
 
     @ObservedObject private var watched = WatchedStore.shared
 
-    private enum Playback: Hashable { case play }
+    private var isWatched: Bool { watched.isWatched(episode, of: movie) }
+
+    private enum Playback: Hashable { case play, watched }
 
     init(
         movie: Movie,
@@ -113,6 +115,26 @@ struct EpisodeView: View {
                             .controlSize(.large)
                             .focused($focus, equals: .play)
 
+                            // Отметка одной серии: на карточке серии её не поставить,
+                            // там маленькая кнопка не получала фокус.
+                            Button(action: toggleWatched) {
+                                // Зелёная только галочка: цвет текста задаёт tvOS,
+                                // иначе в фокусе белое на белом.
+                                HStack(spacing: 10) {
+                                    if isWatched {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(Theme.Status.success)
+                                    } else {
+                                        Image(systemName: "checkmark.circle")
+                                    }
+                                    Text("Просмотрено")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.roundedRectangle)
+                            .controlSize(.large)
+                            .focused($focus, equals: .watched)
+
                             if !status.isEmpty {
                                 Text(status)
                                     .font(Theme.Text.label)
@@ -153,6 +175,11 @@ struct EpisodeView: View {
     private var details: String? {
         let parts = [episode.duration, episode.date].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Отметка одной серии: ставит и снимает, сезон и сериал выводятся из серий.
+    private func toggleWatched() {
+        watched.toggle(episode, of: movie, seasons: seasons)
     }
 
     private func play() {

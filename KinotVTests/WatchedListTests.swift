@@ -281,6 +281,26 @@ struct WatchedListTests {
         #expect(list.status(of: "serial") == .watched)
     }
 
+    @Test("Карточка открывается на первом недосмотренном сезоне")
+    func firstUnwatchedSeason() {
+        let all = seasons()
+        var list = WatchedList()
+
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
+
+        // Половина первого сезона — сезон всё ещё недосмотрен, открывается он.
+        list.toggle(all[0].episodes[0], of: series(), seasons: all)
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
+
+        // Первый сезон целиком — открывается второй.
+        list.setSeason(all[0], watched: true, of: series(), seasons: all)
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 2)
+
+        // Все сезоны просмотрены — первый.
+        list.setSeason(all[1], watched: true, of: series(), seasons: all)
+        #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
+    }
+
     @Test("Снятие сезона снимает все его серии")
     func seasonUnwatched() {
         let all = seasons()
