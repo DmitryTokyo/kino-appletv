@@ -27,6 +27,10 @@ final class LocalStreamServer {
     private let subtitles: [SubtitleTrack]
     private let duration: Double?
     private let session: URLSession
+    /// Последние сегменты: `AVPlayer` просит куски одного и того же сегмента
+    /// параллельно, и без кеша каждый кусок тянул бы весь сегмент из сети
+    /// заново. Держим не больше ~90 МБ — это примерно полторы минуты кино.
+    private let cache = NSCache<NSString, NSData>()
     private let queue = DispatchQueue(label: "kinotv.local-stream", attributes: .concurrent)
     private let userAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
@@ -46,6 +50,7 @@ final class LocalStreamServer {
         self.subtitles = subtitles
         self.duration = duration
         self.session = session
+        self.cache.totalCostLimit = 90 << 20
 
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         guard socketFD >= 0 else { return nil }
@@ -107,7 +112,14 @@ final class LocalStreamServer {
                 if stopped { return }
                 continue
             }
-            queue.async { [weak self] in self?.serve(client) }
+            // По потоку на соединение, а не в `DispatchQueue.concurrentPerform`:
+            // `fetch` блокирует поток семафором, а у пула GCD есть предел
+            // потоков. Когда плеер на перемотке открывает много соединений,
+            // пул выдыхается, и новые запросы ждут освободившийся поток вечно —
+            // картинка встаёт и сама уже не оживает.
+            let worker = Thread { [weak self] in self?.serve(client) }
+            worker.name = "kinotv.local-stream"
+            worker.start()
         }
     }
 
@@ -121,7 +133,10 @@ final class LocalStreamServer {
         var sendTimeout = timeval(tv_sec: 60, tv_usec: 0)
         setsockopt(client, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, socklen_t(MemoryLayout<timeval>.size))
 
-        guard let head = readHead(client) else { return }
+        guard let head = readHead(client) else {
+            Self.log("drop  no head")
+            return
+        }
         let lines = head.components(separatedBy: "\r\n")
         guard let request = lines.first else { return }
         let parts = request.split(separator: " ")
@@ -129,6 +144,8 @@ final class LocalStreamServer {
             respond(client, status: 405, contentType: "text/plain", body: Data())
             return
         }
+        let path = String(parts[1])
+        let started = Date()
         var headers: [String: String] = [:]
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
@@ -136,30 +153,67 @@ final class LocalStreamServer {
             headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         // Субтитры живут только в прокси: плейлист дорожки и сам `.vtt`.
-        if let local = localPayload(for: String(parts[1])) {
+        if let local = localPayload(for: path) {
             respond(client, status: 200, contentType: local.contentType, body: local.body)
+            Self.log("200 local \(local.body.count)B \(Self.took(started)) \(Self.short(path))")
             return
         }
-        guard let target = target(path: String(parts[1])) else {
+        guard let target = target(path: path) else {
             respond(client, status: 404, contentType: "text/plain", body: Data())
+            Self.log("404 \(Self.short(path))")
             return
         }
-        guard let payload = fetch(target, range: headers["range"]) else {
+        guard let payload = fetch(target) else {
             respond(client, status: 502, contentType: "text/plain", body: Data())
+            Self.log("502 \(Self.took(started)) \(Self.short(path))")
             return
         }
         let body = self.body(payload, target: target)
-        var extra: [String: String] = [:]
-        if payload.status == 206, let range = payload.contentRange {
-            extra["Content-Range"] = range
+        // Byte-range режем сами. CDN `Range` игнорирует и отдаёт весь сегмент
+        // с `200`, а `AVPlayer` просит куски параллельно: на каждый кусок
+        // приезжало по 4–5 МБ целиком, плеер ждал свой диапазон, буфер
+        // разъезжался, и картинка вставала на 20–60 с.
+        if let header = headers["range"],
+           !isPlaylist(payload, target: target),
+           let slice = ByteRange(header: header, total: body.count) {
+            respond(
+                client,
+                status: 206,
+                contentType: payload.contentType,
+                body: body.subdata(in: slice.start..<(slice.end + 1)),
+                extra: [
+                    "Content-Range": "bytes \(slice.start)-\(slice.end)/\(body.count)",
+                    "Accept-Ranges": "bytes",
+                ]
+            )
+            Self.log("206 \(slice.start)-\(slice.end) \(Self.took(started)) \(Self.short(path))")
+            return
         }
         respond(
             client,
-            status: payload.status == 206 ? 206 : 200,
+            status: 200,
             contentType: payload.contentType,
             body: body,
-            extra: extra
+            extra: ["Accept-Ranges": "bytes"]
         )
+        Self.log("200 \(body.count)B \(Self.took(started)) \(Self.short(path))")
+    }
+
+    /// Строка в системный журнал: `tools/deploy.sh` запускает приложение без
+    /// консоли, а `devicectl device process launch --console` показывает эти же
+    /// строки живьём. Коротко и без адресов целиком — в журнал не должно
+    /// попадать ничего, кроме «кто, сколько, за сколько».
+    private static func log(_ text: String) {
+        NSLog("kinotv-proxy: %@", text)
+    }
+
+    private static func took(_ started: Date) -> String {
+        "\(Int(Date().timeIntervalSince(started) * 1000))ms"
+    }
+
+    /// Хвост пути: у сегментов одинаковые начала, а имя — в конце.
+    private static func short(_ path: String) -> String {
+        String(path.suffix(34))
     }
 
     private func readHead(_ client: Int32) -> String? {
@@ -205,7 +259,7 @@ final class LocalStreamServer {
         }
         if let index = localIndex(in: path, prefix: "/v/", suffix: ".vtt"),
            subtitles.indices.contains(index) {
-            guard let payload = fetch(subtitles[index].url, range: nil) else { return nil }
+            guard let payload = fetch(subtitles[index].url) else { return nil }
             let text = HLSSubtitles.timestamped(String(decoding: payload.data, as: UTF8.self))
             return (Data(text.utf8), "text/vtt")
         }
@@ -276,18 +330,61 @@ final class LocalStreamServer {
         let data: Data
         let status: Int
         let contentType: String
-        let contentRange: String?
         let finalURL: URL
+    }
+
+    /// Диапазон из заголовка `Range`. Понимаем три вида, которые шлёт
+    /// `AVFoundation`: `bytes=0-1023`, `bytes=1024-` и `bytes=-2048` (хвост).
+    /// Что не разобрали — `nil`: отдаём ресурс целиком, как раньше.
+    private struct ByteRange {
+        let start: Int
+        let end: Int
+
+        init?(header: String, total: Int) {
+            guard total > 0 else { return nil }
+            let text = header.trimmingCharacters(in: .whitespaces).lowercased()
+            guard text.hasPrefix("bytes="), !text.contains(",") else { return nil }
+            let parts = text.dropFirst("bytes=".count)
+                .split(separator: "-", omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return nil }
+            let left = String(parts[0])
+            let right = String(parts[1])
+            if left.isEmpty {
+                guard let suffix = Int(right), suffix > 0 else { return nil }
+                start = max(total - suffix, 0)
+                end = total - 1
+            } else {
+                guard let from = Int(left), from < total else { return nil }
+                start = from
+                if right.isEmpty {
+                    end = total - 1
+                } else if let to = Int(right) {
+                    end = min(to, total - 1)
+                } else {
+                    return nil
+                }
+            }
+            guard end >= start else { return nil }
+        }
     }
 
     /// Синхронный запрос: `serve` и так на своём потоке, а ретраи нужны и
     /// плейлистам (мастер «Крёстного отца» отдаёт 502), и сегментам.
-    private func fetch(_ url: URL, range: String?) -> Payload? {
+    private func fetch(_ url: URL) -> Payload? {
+        let key = url.absoluteString as NSString
+        if let hit = cache.object(forKey: key) {
+            return Payload(
+                data: hit as Data,
+                status: 200,
+                contentType: Self.contentType(for: url, response: nil),
+                finalURL: url
+            )
+        }
+        var lastFailure = "no answer"
         for attempt in 1...3 {
             var request = URLRequest(url: url, timeoutInterval: 60)
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("ru,en;q=0.9", forHTTPHeaderField: "Accept-Language")
-            if let range { request.setValue(range, forHTTPHeaderField: "Range") }
 
             var result: Result<Payload, Error>?
             let done = DispatchSemaphore(value: 0)
@@ -295,10 +392,12 @@ final class LocalStreamServer {
                 defer { done.signal() }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if let error {
+                    lastFailure = "\(Self.short(url.lastPathComponent)) \(error.localizedDescription)"
                     result = .failure(error)
                     return
                 }
                 guard let data, status == 200 || status == 206 else {
+                    lastFailure = "\(Self.short(url.lastPathComponent)) HTTP \(status)"
                     result = .failure(URLError(.badServerResponse))
                     return
                 }
@@ -307,17 +406,27 @@ final class LocalStreamServer {
                         data: data,
                         status: status,
                         contentType: Self.contentType(for: url, response: response),
-                        contentRange: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range"),
                         finalURL: response?.url ?? url
                     )
                 )
             }.resume()
             done.wait()
 
-            if case .success(let payload)? = result { return payload }
+            if case .success(let payload)? = result {
+                if Self.isSegment(payload.contentType) {
+                    cache.setObject(payload.data as NSData, forKey: key, cost: payload.data.count)
+                }
+                return payload
+            }
             if attempt < 3 { Thread.sleep(forTimeInterval: 0.3 * pow(3, Double(attempt - 1))) }
         }
+        Self.log("fetch failed \(lastFailure)")
         return nil
+    }
+
+    /// Сегмент, а не плейлист и не субтитр: их и держим в памяти.
+    private static func isSegment(_ contentType: String) -> Bool {
+        contentType == "video/mp2t" || contentType == "video/iso.segment" || contentType == "audio/mp4"
     }
 
     private static func contentType(for url: URL, response: URLResponse?) -> String {
