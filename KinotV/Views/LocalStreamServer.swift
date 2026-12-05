@@ -27,6 +27,7 @@ final class LocalStreamServer {
     private let subtitles: [SubtitleTrack]
     private let duration: Double?
     private let session: URLSession
+    private let diagnostics: PlaybackDiagnostics?
     /// Последние сегменты: `AVPlayer` просит куски одного и того же сегмента
     /// параллельно, и без кеша каждый кусок тянул бы весь сегмент из сети
     /// заново. Держим не больше ~90 МБ — это примерно полторы минуты кино.
@@ -43,13 +44,15 @@ final class LocalStreamServer {
         floor: Int = StreamQuality.hdWidth,
         subtitles: [SubtitleTrack] = [],
         duration: Double? = nil,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        diagnostics: PlaybackDiagnostics? = nil
     ) {
         self.remoteURL = remoteURL
         self.floor = floor
         self.subtitles = subtitles
         self.duration = duration
         self.session = session
+        self.diagnostics = diagnostics
         self.cache.totalCostLimit = 90 << 20
 
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
@@ -152,20 +155,24 @@ final class LocalStreamServer {
             let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
             headers[name] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
+        let resource = PlaybackDiagnostics.resourceID(path)
+        let requestID = UUID().uuidString.prefix(8)
+        let trace = "\(requestID) resource=\(resource)"
+        note("request \(trace) range=\(headers["range"] != nil)")
         // Субтитры живут только в прокси: плейлист дорожки и сам `.vtt`.
-        if let local = localPayload(for: path) {
-            respond(client, status: 200, contentType: local.contentType, body: local.body)
-            Self.log("200 local \(local.body.count)B \(Self.took(started)) \(Self.short(path))")
+        if let local = localPayload(for: path, trace: trace) {
+            respond(client, status: 200, contentType: local.contentType, body: local.body, trace: trace)
+            note("200 \(trace) subtitles \(local.body.count)B \(Self.took(started))")
             return
         }
         guard let target = target(path: path) else {
-            respond(client, status: 404, contentType: "text/plain", body: Data())
-            Self.log("404 \(Self.short(path))")
+            respond(client, status: 404, contentType: "text/plain", body: Data(), trace: trace)
+            note("404 \(trace)")
             return
         }
-        guard let payload = fetch(target) else {
-            respond(client, status: 502, contentType: "text/plain", body: Data())
-            Self.log("502 \(Self.took(started)) \(Self.short(path))")
+        guard let payload = fetch(target, trace: trace) else {
+            respond(client, status: 502, contentType: "text/plain", body: Data(), trace: trace)
+            note("502 \(trace) \(Self.took(started))")
             return
         }
         let body = self.body(payload, target: target)
@@ -184,9 +191,10 @@ final class LocalStreamServer {
                 extra: [
                     "Content-Range": "bytes \(slice.start)-\(slice.end)/\(body.count)",
                     "Accept-Ranges": "bytes",
-                ]
+                ],
+                trace: trace
             )
-            Self.log("206 \(slice.start)-\(slice.end) \(Self.took(started)) \(Self.short(path))")
+            note("206 \(trace) bytes=\(slice.start)-\(slice.end) \(Self.took(started))")
             return
         }
         respond(
@@ -194,9 +202,10 @@ final class LocalStreamServer {
             status: 200,
             contentType: payload.contentType,
             body: body,
-            extra: ["Accept-Ranges": "bytes"]
+            extra: ["Accept-Ranges": "bytes"],
+            trace: trace
         )
-        Self.log("200 \(body.count)B \(Self.took(started)) \(Self.short(path))")
+        note("200 \(trace) \(body.count)B \(Self.took(started))")
     }
 
     /// Строка в системный журнал: `tools/deploy.sh` запускает приложение без
@@ -211,9 +220,9 @@ final class LocalStreamServer {
         "\(Int(Date().timeIntervalSince(started) * 1000))ms"
     }
 
-    /// Хвост пути: у сегментов одинаковые начала, а имя — в конце.
-    private static func short(_ path: String) -> String {
-        String(path.suffix(34))
+    private func note(_ event: String) {
+        diagnostics?.record(event)
+        Self.log(event)
     }
 
     private func readHead(_ client: Int32) -> String? {
@@ -248,7 +257,7 @@ final class LocalStreamServer {
     /// Плейлист один на дорожку: один сегмент с картой времени. Сам `.vtt` не
     /// переписываем, только добавляем `X-TIMESTAMP-MAP`, и качаем его через
     /// прокси: CDN отвечает на Safari-UA, а AVFoundation ходит со своим.
-    private func localPayload(for path: String) -> (body: Data, contentType: String)? {
+    private func localPayload(for path: String, trace: String) -> (body: Data, contentType: String)? {
         // Расширения обязательны: HLS знает сегмент субтитров по `.vtt`,
         // а AVPlayer без него может не принять дорожку.
         if let index = localIndex(in: path, prefix: "/s/", suffix: ".m3u8"),
@@ -259,7 +268,7 @@ final class LocalStreamServer {
         }
         if let index = localIndex(in: path, prefix: "/v/", suffix: ".vtt"),
            subtitles.indices.contains(index) {
-            guard let payload = fetch(subtitles[index].url) else { return nil }
+            guard let payload = fetch(subtitles[index].url, trace: trace) else { return nil }
             let text = HLSSubtitles.timestamped(String(decoding: payload.data, as: UTF8.self))
             return (Data(text.utf8), "text/vtt")
         }
@@ -303,7 +312,8 @@ final class LocalStreamServer {
         status: Int,
         contentType: String,
         body: Data,
-        extra: [String: String] = [:]
+        extra: [String: String] = [:],
+        trace: String? = nil
     ) {
         let phrase = status == 200 ? "OK" : status == 206 ? "Partial Content" : "Error"
         var head = "HTTP/1.1 \(status) \(phrase)\r\n"
@@ -318,7 +328,11 @@ final class LocalStreamServer {
             guard let base = raw.baseAddress else { return }
             while sent < data.count {
                 let count = send(client, base + sent, data.count - sent, 0)
-                guard count > 0 else { return }
+                guard count > 0 else {
+                    let code = errno
+                    if let trace { note("send failed \(trace) errno=\(code) sent=\(sent)/\(data.count)B") }
+                    return
+                }
                 sent += count
             }
         }
@@ -370,9 +384,10 @@ final class LocalStreamServer {
 
     /// Синхронный запрос: `serve` и так на своём потоке, а ретраи нужны и
     /// плейлистам (мастер «Крёстного отца» отдаёт 502), и сегментам.
-    private func fetch(_ url: URL) -> Payload? {
+    private func fetch(_ url: URL, trace: String) -> Payload? {
         let key = url.absoluteString as NSString
         if let hit = cache.object(forKey: key) {
+            note("cache \(trace)")
             return Payload(
                 data: hit as Data,
                 status: 200,
@@ -380,8 +395,8 @@ final class LocalStreamServer {
                 finalURL: url
             )
         }
-        var lastFailure = "no answer"
         for attempt in 1...3 {
+            let started = Date()
             var request = URLRequest(url: url, timeoutInterval: 60)
             request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
             request.setValue("ru,en;q=0.9", forHTTPHeaderField: "Accept-Language")
@@ -392,12 +407,13 @@ final class LocalStreamServer {
                 defer { done.signal() }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if let error {
-                    lastFailure = "\(Self.short(url.lastPathComponent)) \(error.localizedDescription)"
+                    let failure = error as NSError
+                    self.note("upstream \(trace) attempt=\(attempt) error=\(failure.domain)/\(failure.code) \(Self.took(started))")
                     result = .failure(error)
                     return
                 }
                 guard let data, status == 200 || status == 206 else {
-                    lastFailure = "\(Self.short(url.lastPathComponent)) HTTP \(status)"
+                    self.note("upstream \(trace) attempt=\(attempt) HTTP=\(status) \(Self.took(started))")
                     result = .failure(URLError(.badServerResponse))
                     return
                 }
@@ -413,6 +429,7 @@ final class LocalStreamServer {
             done.wait()
 
             if case .success(let payload)? = result {
+                note("upstream \(trace) attempt=\(attempt) HTTP=\(payload.status) \(Self.took(started))")
                 if Self.isSegment(payload.contentType) {
                     cache.setObject(payload.data as NSData, forKey: key, cost: payload.data.count)
                 }
@@ -420,7 +437,6 @@ final class LocalStreamServer {
             }
             if attempt < 3 { Thread.sleep(forTimeInterval: 0.3 * pow(3, Double(attempt - 1))) }
         }
-        Self.log("fetch failed \(lastFailure)")
         return nil
     }
 

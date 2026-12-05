@@ -64,6 +64,7 @@ targets:
       - KinotV/Sources/HTTP.swift
       - KinotV/Sources/VideoSource.swift
       - KinotV/Sources/PlaybackInfo.swift
+      - KinotV/Sources/PlaybackDiagnostics.swift
       - KinotV/Sources/MovieInfo.swift
       - KinotV/Sources/WatchedList.swift
       - KinotV/Sources/SyncConfig.swift
