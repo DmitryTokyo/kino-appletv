@@ -95,6 +95,17 @@ tools/deploy.sh
 `config/sync.json` в git нет: без него сборка ставится, но синхронизация списка
 выключена (шаблон — `config/sync.example.json`, подробности — `README.md`).
 
+`KinotV.xcodeproj` тоже не в git: его создаёт `xcodegen` из `project.yml`. Если в
+`main` появились или удалились файлы, перед `tools/deploy.sh` один раз:
+
+```bash
+xcodegen generate
+```
+
+Иначе проект остаётся со старым списком файлов, и сборка падает на новом коде
+(«cannot find type X in scope»), хотя CI зелёный: там проектом занимается
+`tools/setup.sh`.
+
 ## Что помнить
 
 - Бесплатный Apple ID: подпись **7 дней**, потом приложение перестанет
