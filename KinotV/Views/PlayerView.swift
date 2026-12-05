@@ -3,7 +3,7 @@ import SwiftUI
 
 struct PlayerView: View {
     let stream: ResolvedStream
-    /// Что показать в шторке: название, серия и озвучка.
+    /// Что показать в подписи: название, серия и озвучка.
     /// Собирают вызывающие — плеер за этими данными не ходит.
     let info: PlaybackInfo
     /// Имя выбранных субтитров: `nil` — выключены. Дорожки берутся из
@@ -12,11 +12,12 @@ struct PlayerView: View {
     /// Доля просмотра 0…1: плеер сообщает её раз в пять секунд, пока идёт видео.
     var onProgress: ((Double) -> Void)? = nil
 
-    /// Качество, имя плеера и метаданные общие для плашки в углу и шторки:
-    /// шторка перерисовывается, пока открыта, вместе с ABR.
+    /// Качество и имя плеера: подпись внизу обновляется вместе с ABR.
     @StateObject private var model: PlayerInfoModel
     /// Плашка качества гаснет через несколько секунд, чтобы не висеть поверх кино.
     @State private var showsQuality = false
+    /// Подпись внизу видна первые секунды после запуска, а дальше — на паузе.
+    @State private var showsIntro = false
 
     init(
         stream: ResolvedStream,
@@ -41,32 +42,24 @@ struct PlayerView: View {
             )
             .ignoresSafeArea()
 
-            // Своя шторка сверху: системная панель снизу по свайпу вниз не
-            // выезжает, вниз забирает контейнер плеера (см. `PlayerHostController`).
-            VStack(spacing: 0) {
-                if model.sheetVisible {
-                    PlayerSheet(model: model)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                Spacer(minLength: 0)
+            if model.quality != nil {
+                qualityBadge
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if let quality = model.quality {
-                Text(quality)
-                    .font(Theme.Text.cardTitle)
-                    .foregroundStyle(Theme.Palette.textPrimary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-                    .background(Theme.Palette.scrim, in: Capsule())
-                    .padding(.top, 28)
-                    .padding(.trailing, 44)
-                    .opacity(showsQuality ? 1 : 0)
-                    .animation(.easeInOut(duration: 0.4), value: showsQuality)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            // Подпись внизу: что за кино, серия, озвучка, качество и плеер.
+            // Показывается сама, без нажатий, — системный плеер внизу её не
+            // задевает, и ничего не приходится делить с его жестом «вниз».
+            if showsIntro || model.isPaused {
+                infoCaption
+                    .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.22), value: model.sheetVisible)
+        .animation(.easeInOut(duration: 0.3), value: showsIntro)
+        .task {
+            showsIntro = true
+            try? await Task.sleep(for: .seconds(6))
+            showsIntro = false
+        }
         .onChange(of: model.quality) { _, _ in
             showsQuality = true
             Task {
@@ -75,96 +68,23 @@ struct PlayerView: View {
             }
         }
     }
-}
 
-/// Строки шторки и её таймер.
-///
-/// Живёт в `PlayerView`, а нажатия ему передаёт контейнер плеера:
-/// пока шторка на экране, вниз уходит в неё, а не в системные контролы.
-@MainActor
-final class PlayerInfoModel: ObservableObject {
-    let info: PlaybackInfo
-    /// Плеер, который отдал поток: «cinemar», «datavex», у прямой ссылки —
-    /// имя источника. `nil` — поток пришёл не от источника.
-    let player: String?
-    /// Класс качества, который играет прямо сейчас: «1080p», «720p», «480p».
-    @Published var quality: String?
-
-    /// Открыта ли своя шторка. Меняется только нажатиями пульта и таймером.
-    @Published private(set) var sheetVisible = false
-
-    /// Сколько шторка висит без свайпа: 12 секунд — в заданном диапазоне 10–15.
-    private let sheetLifetime: Duration = .seconds(12)
-    /// Сколько не забирать вниз после того, как системный бар открыли: столько
-    /// живёт его собственная панель, а нажатия в ней продлевают окно.
-    private let systemControlsWindow: TimeInterval = 6
-    /// До этого момента вниз и вверх уходят системе: человек только что убрал
-    /// шторку или уже листает системный бар.
-    private var systemControlsUntil = Date.distantPast
-    private var hideTask: Task<Void, Never>?
-
-    init(info: PlaybackInfo, player: String?) {
-        self.info = info
-        self.player = player
+    /// «720p» в правом верхнем углу: размер картинки, которая играет сейчас.
+    private var qualityBadge: some View {
+        Text(model.quality ?? "")
+            .font(Theme.Text.cardTitle)
+            .foregroundStyle(Theme.Palette.textPrimary)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+            .background(Theme.Palette.scrim, in: Capsule())
+            .padding(.top, 28)
+            .padding(.trailing, 44)
+            .opacity(showsQuality ? 1 : 0)
+            .animation(.easeInOut(duration: 0.4), value: showsQuality)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
     }
 
-    /// «Матрица» или «Гангстерленд · Сезон 2 · Серия 1».
-    var titleLine: String { info.sheetTitleLine }
-
-    /// «LostFilm · 1080p · cinemar»; пустые поля не печатаются.
-    var detailLine: String? { info.sheetDetailLine(quality: quality, player: player) }
-
-    /// Свайп вниз. `true` — нажатие наше и до системы не дойдёт.
-    func handleDown() -> Bool {
-        let now = Date()
-        if sheetVisible { return true }
-        // Человек только что убрал шторку или листает системный бар: вниз
-        // работает как раньше, а окно продлевается каждым нажатием.
-        if now < systemControlsUntil {
-            systemControlsUntil = now.addingTimeInterval(systemControlsWindow)
-            return false
-        }
-        showSheet()
-        return true
-    }
-
-    /// Свайп вверх. `true` — шторка ушла и нажатие наше.
-    func handleUp() -> Bool {
-        if sheetVisible {
-            hideSheet()
-            // Следующий вниз открывает системные контролы, как просили:
-            // шторку убрали свайпом вверх — вниз снова системный.
-            systemControlsUntil = Date().addingTimeInterval(systemControlsWindow)
-            return true
-        }
-        // Шторки нет — вверх открывает системный бар, как раньше.
-        systemControlsUntil = Date().addingTimeInterval(systemControlsWindow)
-        return false
-    }
-
-    private func showSheet() {
-        sheetVisible = true
-        hideTask?.cancel()
-        hideTask = Task { [weak self, sheetLifetime] in
-            try? await Task.sleep(for: sheetLifetime)
-            guard !Task.isCancelled else { return }
-            self?.sheetVisible = false
-        }
-    }
-
-    private func hideSheet() {
-        hideTask?.cancel()
-        hideTask = nil
-        sheetVisible = false
-    }
-}
-
-/// Шторка сверху: две строки, узкая полоса. Свайп вниз открывает её, свайп
-/// вверх убирает, через 12 секунд она гаснет сама.
-private struct PlayerSheet: View {
-    @ObservedObject var model: PlayerInfoModel
-
-    var body: some View {
+    private var infoCaption: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(model.titleLine)
                 .font(Theme.Text.body)
@@ -178,25 +98,41 @@ private struct PlayerSheet: View {
                     .lineLimit(1)
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 14)
-        .frame(maxWidth: 1200, alignment: .leading)
-        .background(Theme.Palette.sidebar, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel))
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel)
-                .stroke(Theme.Palette.hairline, lineWidth: 1)
-        )
-        .padding(.top, 40)
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .background(Theme.Palette.scrim, in: RoundedRectangle(cornerRadius: Theme.Metrics.radiusPanel))
+        .padding(.leading, 60)
+        .padding(.bottom, 96)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .accessibilityElement(children: .combine)
     }
 }
 
-/// Системный плеер и перехват вниз/вверх.
-///
-/// `AVPlayerViewController` не даёт перенастроить себя, но нажатия фокуса
-/// всплывают из его вида в родительский контроллер. Оттуда и решаем: открыть
-/// свою шторку или пропустить нажатие системе (перемотка, меню дорожек).
+/// Строки подписи и состояние паузы.
+@MainActor
+final class PlayerInfoModel: ObservableObject {
+    let info: PlaybackInfo
+    /// Плеер, который отдал поток: «cinemar», «datavex», у прямой ссылки —
+    /// имя источника. `nil` — поток пришёл не от источника.
+    let player: String?
+    /// Класс качества, который играет прямо сейчас: «1080p», «720p», «480p».
+    @Published var quality: String?
+    /// Пауза: на паузе подпись показывается снова.
+    @Published var isPaused = false
+
+    init(info: PlaybackInfo, player: String?) {
+        self.info = info
+        self.player = player
+    }
+
+    /// «Матрица» или «Гангстерленд · Сезон 2 · Серия 1».
+    var titleLine: String { info.sheetTitleLine }
+
+    /// «LostFilm · 1080p · cinemar»; пустые поля не печатаются.
+    var detailLine: String? { info.sheetDetailLine(quality: quality, player: player) }
+}
+
+/// Готовый системный плеер: перемотка, инфопанель, выбор дорожек — всё из коробки.
 private struct VideoPlayerController: UIViewControllerRepresentable {
     let stream: ResolvedStream
     let model: PlayerInfoModel
@@ -207,25 +143,25 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         Coordinator(stream: stream, model: model, subtitle: subtitle, onProgress: onProgress)
     }
 
-    func makeUIViewController(context: Context) -> PlayerHostController {
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
         // HLS идёт через локальный прокси: CDN отдаёт 410 на сегменты любому,
         // кроме браузерного, UA. На tvOS заголовки в AVURLAsset не передать
         // (AVURLAssetHTTPHeaderFieldsKey нет), а сегменты Apple не пускает через
         // AVAssetResourceLoader (-12881). Прямые ссылки (mp4) играем как есть.
         let asset = AVURLAsset(url: context.coordinator.playbackURL ?? stream.url)
-        let host = PlayerHostController(model: model)
+        let controller = AVPlayerViewController()
         let item = AVPlayerItem(asset: asset)
         // Название и строку серии получает системная вкладка «Инфо»: из
         // externalMetadata tvOS показывает именно название и описание.
         item.externalMetadata = Self.metadata(for: model.info)
         let player = AVPlayer(playerItem: item)
-        host.attach(player: player)
+        controller.player = player
         context.coordinator.start(player: player, stream: stream)
         player.play()
-        return host
+        return controller
     }
 
-    func updateUIViewController(_ controller: PlayerHostController, context: Context) {}
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
 
     /// Система показывает из `externalMetadata` только название и описание,
     /// поэтому сезон с серией живут в описании.
@@ -297,9 +233,12 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
             // Разрешение меняется на ходу (ABR переключает вариант), а KVO на
             // `presentationSize` не обещан — раз в секунду читаем напрямую.
             sizeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-                guard let self, let size = self.player?.currentItem?.presentationSize,
-                      size.width > 0, size.height > 0 else { return }
-                self.model.quality = StreamQuality.label(forWidth: Int(size.width))
+                guard let self, let item = self.player?.currentItem else { return }
+                let size = item.presentationSize
+                if size.width > 0, size.height > 0 {
+                    self.model.quality = StreamQuality.label(forWidth: Int(size.width))
+                }
+                self.model.isPaused = self.player?.timeControlStatus != .playing
             }
         }
 
@@ -344,56 +283,6 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
                     item.select(nil, in: group)
                 }
             }
-        }
-    }
-}
-
-/// Контейнер `AVPlayerViewController`: принимает нажатия пульта и решает,
-/// показать свою шторку или отдать вниз системе.
-private final class PlayerHostController: UIViewController {
-    private let playerController = AVPlayerViewController()
-    private let model: PlayerInfoModel
-
-    init(model: PlayerInfoModel) {
-        self.model = model
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .black
-
-        addChild(playerController)
-        playerController.view.frame = view.bounds
-        playerController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(playerController.view)
-        playerController.didMove(toParent: self)
-    }
-
-    func attach(player: AVPlayer) {
-        playerController.player = player
-    }
-
-    /// Фокус вниз/вверх всплывает сюда из вида плеера. Свой перехват
-    /// (см. `PlayerInfoModel.handleDown/handleUp`) не пускает нажатие дальше,
-    /// и системная панель не открывается; остальные нажатия идут как раньше.
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        var remaining = presses
-        for press in presses {
-            switch press.type {
-            case .downArrow:
-                if model.handleDown() { remaining.remove(press) }
-            case .upArrow:
-                if model.handleUp() { remaining.remove(press) }
-            default:
-                break
-            }
-        }
-        if !remaining.isEmpty {
-            super.pressesBegan(remaining, with: event)
         }
     }
 }
