@@ -46,6 +46,33 @@ struct PlaybackInfoTests {
         #expect(info.episodeLine == nil)
     }
 
+    @Test("Шторка: фильм — одна строка названия, вторая из озвучки, качества и плеера")
+    func sheetFilm() {
+        let info = PlaybackInfo(title: "Матрица", audio: "LostFilm")
+
+        #expect(info.sheetTitleLine == "Матрица")
+        #expect(info.sheetDetailLine(quality: "1080p", player: "cinemar") == "LostFilm · 1080p · cinemar")
+    }
+
+    @Test("Шторка: сериал — название, сезон и серия в первой строке")
+    func sheetEpisode() {
+        let episode = Episode(id: "2:1", season: 2, number: 1, title: "The Queen Is Dead", date: nil, duration: nil)
+        let info = PlaybackInfo(title: "Гангстерленд", episode: episode, audio: "LostFilm")
+
+        #expect(info.sheetTitleLine == "Гангстерленд · Сезон 2 · Серия 1")
+        #expect(info.sheetDetailLine(quality: "1080p", player: "cinemar") == "LostFilm · 1080p · cinemar")
+    }
+
+    @Test("Шторка: пустые и пробельные поля не оставляют лишних точек")
+    func sheetSkipsEmptyFields() {
+        let info = PlaybackInfo(title: "film.mp4")
+
+        #expect(info.sheetDetailLine(quality: nil, player: nil) == nil)
+        #expect(info.sheetDetailLine(quality: "  ", player: nil) == nil)
+        #expect(info.sheetDetailLine(quality: "720p", player: nil) == "720p")
+        #expect(info.sheetDetailLine(quality: "1080p", player: "datavex") == "1080p · datavex")
+    }
+
     @Test("Имя плеера — хост ответившего кандидата без служебных поддоменов")
     func playerName() {
         #expect(
