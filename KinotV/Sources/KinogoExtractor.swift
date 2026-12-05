@@ -249,13 +249,17 @@ struct KinogoExtractor {
     /// Заголовки чистим от разметки — у части озвучек в `title` лежит флаг
     /// страны (`<img src="/flags/us.png" alt=""> English (Original)`).
     func tracks(pageURL: URL, baseURL: URL) async throws -> [Track] {
-        switch try await playlist(pageURL: pageURL, baseURL: baseURL) {
+        Self.tracks(from: try await playlist(pageURL: pageURL, baseURL: baseURL))
+    }
+
+    static func tracks(from playlist: Playlist) -> [Track] {
+        switch playlist {
         case let .legacy(_, tracks):
-            return Self.selectable(tracks).map {
-                Track(id: $0.id, title: Self.plainText($0.track.title))
+            return selectable(tracks).map {
+                Track(id: $0.id, title: plainText($0.track.title))
             }
         case let .inline(_, player):
-            return Self.audioTracks(player.audioNames)
+            return audioTracks(player.audioNames)
         }
     }
 
@@ -269,7 +273,11 @@ struct KinogoExtractor {
     /// Субтитры для меню: имена без адресов. У сериала — объединение по
     /// сериям, у фильма — его собственный список.
     func subtitles(pageURL: URL, baseURL: URL) async throws -> [Track] {
-        switch try await playlist(pageURL: pageURL, baseURL: baseURL) {
+        Self.subtitles(from: try await playlist(pageURL: pageURL, baseURL: baseURL))
+    }
+
+    static func subtitles(from playlist: Playlist) -> [Track] {
+        switch playlist {
         case .legacy:
             // У старого плеера список субтитров приходит вместе с потоком:
             // до `resolve()` имён взять неоткуда.
@@ -278,7 +286,7 @@ struct KinogoExtractor {
             let items = player.isSeries
                 ? KinogoInline.subtitles(from: player.seasons)
                 : player.subtitles
-            return Self.subtitleTracks(items).map { Track(id: $0.name, title: $0.name) }
+            return subtitleTracks(items).map { Track(id: $0.name, title: $0.name) }
         }
     }
 
@@ -324,9 +332,40 @@ struct KinogoExtractor {
     /// дереве озвучек, и разбирать его в сезоны мы не берёмся.
     func seasons(pageURL: URL, baseURL: URL) async throws -> [Season] {
         let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
-        guard case let .inline(_, player) = try await playlist(in: pageHTML, pageURL: pageURL),
-              player.isSeries else { return [] }
-        return Self.seasons(from: player, schedule: Self.schedule(in: pageHTML))
+        return Self.seasons(
+            from: try await playlist(in: pageHTML, pageURL: pageURL),
+            schedule: Self.schedule(in: pageHTML)
+        )
+    }
+
+    static func seasons(from playlist: Playlist, schedule: [String: EpisodeMeta]) -> [Season] {
+        guard case let .inline(_, player) = playlist, player.isSeries else { return [] }
+        return seasons(from: player, schedule: schedule)
+    }
+
+    /// Карточка целиком одним заходом на сайт: страница и embed качаются по
+    /// разу и раздаются разборщикам. По отдельности каждая часть ходила за ними
+    /// сама — четыре страницы и четыре embed за одно открытие.
+    ///
+    /// Ошибка любой части не отменяет остальные: карточка без сезонов лучше
+    /// пустого экрана, а имя и постер пришли ещё из выдачи.
+    func card(pageURL: URL, baseURL: URL) async -> MovieCard {
+        var card = MovieCard()
+        guard let pageHTML = try? await resolvePageHTML(pageURL: pageURL, baseURL: baseURL) else {
+            return card
+        }
+        // Расписание разбираем один раз: оно и признак сериала, и подписи серий.
+        // JSON-LD для признака не годится — у сериала Kinogo там `@type: Movie`.
+        let schedule = Self.schedule(in: pageHTML)
+        card.isSeries = !schedule.isEmpty
+        card.info = try? Self.parseInfo(pageHTML, base: baseURL)
+        guard let playlist = try? await playlist(in: pageHTML, pageURL: pageURL) else {
+            return card
+        }
+        card.tracks = Self.tracks(from: playlist)
+        card.subtitles = Self.subtitles(from: playlist)
+        card.seasons = Self.seasons(from: playlist, schedule: schedule)
+        return card
     }
 
     /// `trackID` — id озвучки из `tracks()`: название дорожки, а не номер.

@@ -109,6 +109,23 @@ protocol VideoSource {
     /// Карточка фильма для внутренней страницы. Источники без неё (прямая
     /// ссылка) возвращают nil — страница тогда показывает только название.
     func info(_ movie: Movie) async throws -> MovieInfo?
+    /// Всё для внутренней страницы за один заход на сайт.
+    func card(_ movie: Movie) async -> MovieCard
+}
+
+/// Что карточка узнаёт о фильме.
+///
+/// Одна загрузка вместо четырёх: страница и embed плеера нужны сразу всем
+/// разборщикам. Пока они не пришли, экран не знает, сериал это или фильм,
+/// поэтому кнопки «Смотреть» и «Просмотрено» до готовности карточки не рисуются.
+struct MovieCard {
+    var info: MovieInfo?
+    /// Страница говорит, что это сериал. Нужно, чтобы отличить фильм от
+    /// сериала, у которого серии не разобрались.
+    var isSeries: Bool = false
+    var tracks: [Track] = []
+    var subtitles: [Track] = []
+    var seasons: [Season] = []
 }
 
 extension VideoSource {
@@ -116,6 +133,17 @@ extension VideoSource {
     func tracks(_ movie: Movie) async throws -> [Track] { [] }
     func seasons(_ movie: Movie) async throws -> [Season] { [] }
     func subtitles(_ movie: Movie) async throws -> [Track] { [] }
+
+    /// По умолчанию — те же четыре запроса по очереди. Источник, у которого
+    /// они делят одну страницу, переопределяет и качает её один раз.
+    func card(_ movie: Movie) async -> MovieCard {
+        MovieCard(
+            info: try? await info(movie),
+            tracks: (try? await tracks(movie)) ?? [],
+            subtitles: (try? await subtitles(movie)) ?? [],
+            seasons: (try? await seasons(movie)) ?? []
+        )
+    }
 
     /// Самый частый вызов: играем то, что источник считает первым.
     func resolve(_ movie: Movie) async throws -> ResolvedStream {
