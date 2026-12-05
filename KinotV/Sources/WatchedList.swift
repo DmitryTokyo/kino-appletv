@@ -99,6 +99,29 @@ struct WatchedEntry: Codable, Identifiable, Hashable {
         return .unstarted
     }
 
+    /// Следующая серия: первый непросмотренный эпизод в порядке сезонов.
+    /// `nil` — это фильм или все серии отмечены. Нужна ряду «Продолжить
+    /// просмотр»: у сериала номер серии полезнее доли всего сериала.
+    var nextEpisode: (season: Int, number: Int)? {
+        guard let seasonCounts, !seasonCounts.isEmpty else { return nil }
+        let seen = Set(episodes ?? [])
+        let seasons = seasonCounts.keys.sorted { (Int($0) ?? 0) < (Int($1) ?? 1) }
+        for season in seasons {
+            guard let count = seasonCounts[season], count > 0 else { continue }
+            for number in 1...count where !seen.contains("\(season):\(number)") {
+                return (season: Int(season) ?? 0, number: number)
+            }
+        }
+        return nil
+    }
+
+    /// Отмеченные и все серии — числитель и знаменатель полоски у сериала.
+    /// `nil` — это фильм: у него прогресс лежит в `progress`.
+    var episodeProgress: (watched: Int, total: Int)? {
+        guard let seasonCounts, !seasonCounts.isEmpty else { return nil }
+        return (episodes?.count ?? 0, seasonCounts.values.reduce(0, +))
+    }
+
     /// Серии, выведенные из знаменателя: `{"1": 8}` → `["1:1" … "1:8"]`.
     /// Нужны, когда старая запись «просмотрено целиком» встречается со списком.
     static func allEpisodeIDs(in counts: [String: Int]?) -> [String] {
@@ -170,6 +193,15 @@ struct WatchedList: Codable, Equatable {
 
     var isEmpty: Bool { entries.isEmpty }
     var count: Int { entries.count }
+
+    /// Начатые, но не досмотренные записи — ряд «Продолжить просмотр».
+    /// Порядок тот же, что у списка: свежая отметка сверху.
+    var inProgress: [WatchedEntry] {
+        entries.filter {
+            if case .inProgress = $0.status { return true }
+            return false
+        }
+    }
 
     func contains(_ id: String) -> Bool {
         entries.contains { $0.id == id }

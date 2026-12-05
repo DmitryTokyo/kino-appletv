@@ -301,6 +301,48 @@ struct WatchedListTests {
         #expect(list.firstUnwatchedSeason(in: all, of: "serial")?.number == 1)
     }
 
+    @Test("Следующая серия — первая непросмотренная по порядку сезонов")
+    func nextEpisode() {
+        let all = seasons()
+        var list = WatchedList()
+
+        // Одна серия первого сезона — следующая вторая.
+        list.toggle(all[0].episodes[0], of: series(), seasons: all)
+        #expect(list.entries[0].nextEpisode?.season == 1)
+        #expect(list.entries[0].nextEpisode?.number == 2)
+
+        // Первый сезон целиком — следующий второй, с первой серии.
+        list.setSeason(all[0], watched: true, of: series(), seasons: all)
+        #expect(list.entries[0].nextEpisode?.season == 2)
+        #expect(list.entries[0].nextEpisode?.number == 1)
+
+        // Все серии отмечены — следующей нет.
+        list.setSeason(all[1], watched: true, of: series(), seasons: all)
+        #expect(list.entries[0].nextEpisode == nil)
+    }
+
+    @Test("У фильма нет номера следующей серии")
+    func nextEpisodeOnlyForSeries() {
+        var list = WatchedList()
+        list.add(WatchedEntry(movie: movie(), progress: 0.4))
+
+        #expect(list.entries[0].nextEpisode == nil)
+        #expect(list.entries[0].episodeProgress == nil)
+    }
+
+    @Test("В «Продолжить просмотр» только начатое, но не досмотренное")
+    func inProgressOnly() {
+        let all = seasons()
+        var list = WatchedList()
+        list.add(WatchedEntry(movie: movie(), progress: 0.4))
+        list.add(WatchedEntry(movie: movie(id: "done"), progress: 1))
+
+        list.toggle(all[0].episodes[0], of: series(), seasons: all)
+
+        #expect(list.inProgress.count == 2)
+        #expect(Set(list.inProgress.map(\.id)) == ["123", "serial"])
+    }
+
     @Test("Снятие сезона снимает все его серии")
     func seasonUnwatched() {
         let all = seasons()
