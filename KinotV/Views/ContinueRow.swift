@@ -27,7 +27,11 @@ struct ContinueRow: View {
                             }
                         }
                     }
+                    // Фокус увеличивает карточку и добавляет тень: без запаса
+                    // внутри прокрутки её левая граница обрезается краем ряда.
+                    .padding(.horizontal, 16)
                 }
+                .padding(.horizontal, -16)
             }            .frame(maxWidth: .infinity, alignment: .leading)
             .focusSection()
         }
