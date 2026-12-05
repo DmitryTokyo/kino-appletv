@@ -63,6 +63,10 @@ final class KinogoSource: VideoSource {
     func info(_ movie: Movie) async throws -> MovieInfo? {
         try await extractor.info(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
     }
+
+    func card(_ movie: Movie) async -> MovieCard {
+        await extractor.card(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
+    }
 }
 
 extension URL {

@@ -15,6 +15,12 @@ struct DetailView: View {
     @State private var subtitles: [Track] = []
     @State private var selectedSubtitle: Track?
     @State private var seasons: [Season] = []
+    /// Карточка загружается: кнопки «Смотреть» и «Просмотрено» до неё не
+    /// рисуются — у сериала они относились бы не к тому, к чему надо.
+    @State private var loading = true
+    /// Страница говорит, что это сериал. Отличает фильм от сериала, у которого
+    /// серии не разобрались.
+    @State private var isSeries = false
     /// Выбранный сезон. Храним номер, а не сезон: список сезонов перезагружается,
     /// и копия структуры устарела бы молча.
     @State private var seasonNumber: Int?
@@ -113,7 +119,7 @@ struct DetailView: View {
                                 .foregroundStyle(Theme.Palette.textPrimary)
                                 .frame(maxWidth: 980, alignment: .leading)
                                 .padding(.top, 28)
-                        } else if info == nil && status.isEmpty {
+                        } else if loading {
                             ProgressView()
                                 .padding(.top, 36)
                         }
@@ -139,61 +145,69 @@ struct DetailView: View {
                                 .padding(.top, 34)
                         }
 
-                        HStack(spacing: 24) {
-                            // У сериала кнопки нет: играет та серия, которую нажал,
-                            // а озвучка выбирается на её экране.
-                            if seasons.isEmpty {
-                                Button(action: play) {
-                                    Label("Смотреть", systemImage: "play.fill")
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .tint(Theme.Palette.accent)
-                                .controlSize(.large)
-                            }
-
-                            Button(action: toggleWatched) {
-                                // Цвет шрифта задаёт tvOS: в фокусе кнопка светлеет
-                                // и текст становится тёмным. Свой `foregroundStyle`
-                                // на всей подписи эту подмену отменял — в фокусе
-                                // белое на белом. Поэтому зелёная только галочка,
-                                // а текст остаётся системным: залитая и пустая
-                                // галочка одного цвета читались одинаково.
-                                HStack(spacing: 10) {
-                                    if watchedButtonOn {
-                                        Image(systemName: "checkmark.circle.fill")
-                                            .foregroundStyle(Theme.Status.success)
-                                    } else {
-                                        Image(systemName: "checkmark.circle")
+                        // Пока карточка в пути, неизвестно, фильм это или сериал,
+                        // а у сериала обе кнопки значат не то же, что у фильма:
+                        // «Просмотрено» относится к сезону, «Смотреть» вообще
+                        // лишняя. Нажать не туда хуже, чем подождать секунду.
+                        if !loading {
+                            HStack(spacing: 24) {
+                                // У сериала кнопки нет: играет та серия, которую
+                                // нажал, а озвучка выбирается на её экране. Если
+                                // серии не разобрались, кнопка остаётся — иначе
+                                // играть нечем.
+                                if seasons.isEmpty {
+                                    Button(action: play) {
+                                        Label("Смотреть", systemImage: "play.fill")
                                     }
-                                    Text("Просмотрено")
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(Theme.Palette.accent)
+                                    .controlSize(.large)
+                                }
+
+                                Button(action: toggleWatched) {
+                                    // Цвет шрифта задаёт tvOS: в фокусе кнопка светлеет
+                                    // и текст становится тёмным. Свой `foregroundStyle`
+                                    // на всей подписи эту подмену отменял — в фокусе
+                                    // белое на белом. Поэтому зелёная только галочка,
+                                    // а текст остаётся системным: залитая и пустая
+                                    // галочка одного цвета читались одинаково.
+                                    HStack(spacing: 10) {
+                                        if watchedButtonOn {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(Theme.Status.success)
+                                        } else {
+                                            Image(systemName: "checkmark.circle")
+                                        }
+                                        Text("Просмотрено")
+                                    }
+                                }
+                                .buttonStyle(.bordered)
+                                // tvOS рисует bordered-кнопку капсулой; остальные
+                                // кнопки в приложении — скруглённые прямоугольники.
+                                .buttonBorderShape(.roundedRectangle)
+                                .controlSize(.large)
+
+                                if case let .inProgress(progress) = watchStatus {
+                                    Text("Начато: \(Int(progress * 100))%")
+                                        .font(Theme.Text.caption)
+                                        .foregroundStyle(Theme.Status.inProgress)
+                                }
+
+                                if !status.isEmpty {
+                                    Text(status)
+                                        .font(Theme.Text.label)
+                                        .foregroundStyle(Theme.Palette.textSecondary)
+                                }
+
+                                if playFailed {
+                                    Button("Ещё раз", action: play)
+                                        .buttonStyle(.bordered)
+                                        .buttonBorderShape(.roundedRectangle)
+                                        .controlSize(.large)
                                 }
                             }
-                            .buttonStyle(.bordered)
-                            // tvOS рисует bordered-кнопку капсулой; остальные
-                            // кнопки в приложении — скруглённые прямоугольники.
-                            .buttonBorderShape(.roundedRectangle)
-                            .controlSize(.large)
-
-                            if case let .inProgress(progress) = watchStatus {
-                                Text("Начато: \(Int(progress * 100))%")
-                                    .font(Theme.Text.caption)
-                                    .foregroundStyle(Theme.Status.inProgress)
-                            }
-
-                            if !status.isEmpty {
-                                Text(status)
-                                    .font(Theme.Text.label)
-                                    .foregroundStyle(Theme.Palette.textSecondary)
-                            }
-
-                            if playFailed {
-                                Button("Ещё раз", action: play)
-                                    .buttonStyle(.bordered)
-                                    .buttonBorderShape(.roundedRectangle)
-                                    .controlSize(.large)
-                            }
+                            .padding(.top, 36)
                         }
-                        .padding(.top, 36)
                     }
                 }
                 .padding(.horizontal, Theme.Metrics.contentPadding)
@@ -539,31 +553,35 @@ struct DetailView: View {
     }
 
     private func load() async {
-        guard let source else { return }
-        // Карточка, озвучки, субтитры и сезоны — параллельно: это независимые
-        // походы на сайт.
-        async let infoRequest = source.info(movie)
-        async let tracksRequest = source.tracks(movie)
-        async let subtitlesRequest = source.subtitles(movie)
-        async let seasonsRequest = source.seasons(movie)
-
-        do {
-            info = try await infoRequest
-            if info == nil { status = "Описание недоступно" }
-        } catch {
-            status = "Описание не загрузилось"
+        guard let source else {
+            loading = false
+            return
         }
+        // Один заход на сайт: страница и embed качаются по разу, а карточка,
+        // озвучки, субтитры и сезоны разбираются из уже скачанного. Экран
+        // обновляется одним разом — блок сезонов больше не приезжает позже
+        // кнопок и не сдвигает их вниз.
+        let card = await source.card(movie)
+        info = card.info
+        isSeries = card.isSeries
+        tracks = card.tracks
+        subtitles = card.subtitles
+        seasons = card.seasons
+        loading = false
 
         // Озвучки и субтитры необязательны: без них страница работает.
-        tracks = (try? await tracksRequest) ?? []
-        subtitles = (try? await subtitlesRequest) ?? []
         syncChoices()
-
-        // Сезоны есть только у сериалов; фильм просто не покажет этот блок.
-        seasons = (try? await seasonsRequest) ?? []
         // Открываем первый непросмотренный сезон: у сериала это то место, где
         // человек остановился. Все просмотрены — первый, как и раньше.
         seasonNumber = watched.firstUnwatchedSeason(in: seasons, of: movie)?.number
+
+        if isSeries && seasons.isEmpty {
+            // Страница — сериал, а серии не разобрались: «Смотреть» сыграет
+            // первую, и человек должен понимать, почему сезонов нет.
+            status = "Серии не загрузились"
+        } else if info == nil {
+            status = "Описание недоступно"
+        }
     }
 
     /// Кнопка «Просмотрено»: у фильма — вся запись, у сериала — все серии
