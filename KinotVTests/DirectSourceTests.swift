@@ -38,5 +38,7 @@ struct DirectSourceTests {
 
         #expect(stream.url == movie.pageURL)
         #expect(stream.headers.isEmpty)
+        // У прямой ссылки имя плеера — это имя источника.
+        #expect(stream.player == "Ссылка")
     }
 }

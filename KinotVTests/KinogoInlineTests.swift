@@ -187,6 +187,8 @@ struct InlineChainTests {
         #expect(stream.subtitles.first?.name == "Укр. повні gen.")
         #expect(stream.subtitles.allSatisfy { $0.url.pathExtension == "vtt" })
         #expect(stream.duration == 2833)
+        // Шторка показывает cinemar или datavex — по хосту ответившего плеера.
+        #expect(stream.player == "datavex")
     }
 
     @Test("Одна озвучка, разные серии — разные номера в мастере")

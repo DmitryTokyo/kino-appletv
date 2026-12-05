@@ -18,6 +18,6 @@ final class DirectSource: VideoSource {
     }
 
     func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream {
-        ResolvedStream(url: movie.pageURL, headers: [:])
+        ResolvedStream(url: movie.pageURL, headers: [:], player: name)
     }
 }

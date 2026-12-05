@@ -246,7 +246,11 @@ struct DetailView: View {
             set: { if !$0 { stream = nil } }
         )) {
             if let stream {
-                PlayerView(stream: stream, subtitle: selectedSubtitle?.title) { progress in
+                PlayerView(
+                    stream: stream,
+                    info: PlaybackInfo(title: title, audio: selectedTrack?.title),
+                    subtitle: selectedSubtitle?.title
+                ) { progress in
                     // Прогресс из плеера: 90% — фильм считается досмотренным.
                     watched.setProgress(progress, for: movie)
                 }
