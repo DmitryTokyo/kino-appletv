@@ -18,9 +18,14 @@ Apple, Kinogo и правообладателями. Всё делается н�
 - Разработка — только в рабочих деревьях. Главный чекаут (`kinotv-project/kinotv`) держим на
   `main` и не коммитим в нём: хук `.githooks/pre-commit` отклонит такой коммит, `core.hooksPath`
   включает `tools/setup.sh`.
-- Соседи главного чекаута — папки задач: `kinotv-project/<задача>`. Их создаёт
-  `OpenChamber → New worktree` (`worktree.directory` в `.opencode/opencode.json`), руками
-  `git worktree add ../…` не делаем.
+- Создавай рабочее дерево стандартным Git из главного чекаута:
+  `git worktree add -b <ветка> ../<задача> main`. Команды репозитория работают
+  из терминала любого агента.
+- Просьба пользователя отправить согласованные изменения даёт разрешение на
+  push ветки и открытие PR. Выполняй отправку сразу, без повторного подтверждения
+  в чате. Для терминала с разрешениями по префиксам используй
+  `git push git@github.com:DmitryTokyo/kino-appletv.git HEAD` и
+  `gh pr create --repo DmitryTokyo/kino-appletv`.
 - Remote: https://github.com/DmitryTokyo/kino-appletv (публичный), итог уходит в `main` через PR.
 - Общаемся и пишем задачи на русском.
 - Общие правила: `~/dev/agent/workflow/README.md`. Правила репозитория важнее общих.
