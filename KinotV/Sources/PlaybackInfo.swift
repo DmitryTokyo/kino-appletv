@@ -49,6 +49,22 @@ struct PlaybackInfo: Hashable {
         return "\(tag) · \(episodeTitle)"
     }
 
+    /// Первая строка шторки: «Матрица» у фильма, «Гангстерленд · Сезон 2 ·
+    /// Серия 1» у сериала. Название серии сюда не входит — в полосе две
+    /// строки, и длинное название серии её раздувает.
+    var sheetTitleLine: String {
+        guard let episodeTag else { return title }
+        return "\(title) · \(episodeTag)"
+    }
+
+    /// Вторая строка шторки: «LostFilm · 1080p · cinemar». Пустые поля не
+    /// печатаются: у прямой ссылки нет ни озвучки, ни плеера. Качество
+    /// приходит из плеера позже и может быть `nil`, пока идёт первый кадр.
+    func sheetDetailLine(quality: String?, player: String?) -> String? {
+        let parts = [audio, Self.nonEmpty(quality), Self.nonEmpty(player)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     private static func nonEmpty(_ text: String?) -> String? {
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed?.isEmpty == false ? trimmed : nil
