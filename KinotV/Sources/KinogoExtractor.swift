@@ -254,12 +254,27 @@ struct KinogoExtractor {
 
     static func tracks(from playlist: Playlist) -> [Track] {
         switch playlist {
-        case let .legacy(_, tracks):
-            return selectable(tracks).map {
-                Track(id: $0.id, title: plainText($0.track.title))
-            }
+        case let .legacy(_, tree):
+            return voiceTracks(tree)
         case let .inline(_, player):
             return audioTracks(player.audioNames)
+        }
+    }
+
+    /// Озвучки cinemar: одно имя на весь сериал, а не по одному на каждую
+    /// серию. В дереве один и тот же «LostFilm» лежит сорок раз — по листу
+    /// на серию, — а человеку нужен один пункт меню. У фильма id остаётся
+    /// id плеера: выбор на карточке не меняет уже сохранённые записи.
+    static func voiceTracks(_ tree: [KinogoTrack]) -> [Track] {
+        let leaves = legacyLeaves(tree)
+        let isSeries = leaves.contains { $0.season != nil || $0.episode != nil }
+        var seen = Set<String>()
+        return leaves.compactMap { leaf in
+            let name = plainText(leaf.track.title)
+            guard !name.isEmpty else { return nil }
+            let id = isSeries ? name : (leaf.track.id ?? name)
+            guard seen.insert(id).inserted else { return nil }
+            return Track(id: id, title: name)
         }
     }
 
@@ -328,8 +343,7 @@ struct KinogoExtractor {
         }
     }
 
-    /// Сезоны сериала. Пусто — фильм или старый плеер: там сезоны лежат в
-    /// дереве озвучек, и разбирать его в сезоны мы не берёмся.
+    /// Сезоны сериала. Пусто — фильм.
     func seasons(pageURL: URL, baseURL: URL) async throws -> [Season] {
         let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
         return Self.seasons(
@@ -339,8 +353,96 @@ struct KinogoExtractor {
     }
 
     static func seasons(from playlist: Playlist, schedule: [String: EpisodeMeta]) -> [Season] {
-        guard case let .inline(_, player) = playlist, player.isSeries else { return [] }
-        return seasons(from: player, schedule: schedule)
+        switch playlist {
+        case let .inline(_, player):
+            guard player.isSeries else { return [] }
+            return seasons(from: player, schedule: schedule)
+        case let .legacy(_, tree):
+            return seasons(fromLegacy: tree, schedule: schedule)
+        }
+    }
+
+    /// Сезоны старого плеера: дерево «Сезон → Серия → озвучки». Координаты
+    /// листа берём из его `title2` («1 сезон 2 серия»), а если поля нет — из
+    /// названий папок, по которым шли.
+    static func seasons(fromLegacy tree: [KinogoTrack], schedule: [String: EpisodeMeta]) -> [Season] {
+        var grouped: [Int: [Int: [KinogoTrack]]] = [:]
+        for leaf in legacyLeaves(tree) {
+            guard let season = leaf.season, let episode = leaf.episode else { continue }
+            grouped[season, default: [:]][episode, default: []].append(leaf.track)
+        }
+        return grouped.keys.sorted().map { seasonNumber in
+            let episodes = grouped[seasonNumber]!.keys.sorted().map { episodeNumber -> Episode in
+                let meta = schedule["\(seasonNumber):\(episodeNumber)"]
+                return Episode(
+                    id: "\(seasonNumber):\(episodeNumber)",
+                    season: seasonNumber,
+                    number: episodeNumber,
+                    title: meta?.title,
+                    date: meta?.date,
+                    duration: nil,
+                    tracks: voiceTracks(grouped[seasonNumber]![episodeNumber]!)
+                )
+            }
+            return Season(number: seasonNumber, episodes: episodes)
+        }
+    }
+
+    /// Лист дерева вместе с номером серии. У фильма номеров нет — `nil`.
+    struct LegacyLeaf {
+        let season: Int?
+        let episode: Int?
+        let track: KinogoTrack
+    }
+
+    static func legacyLeaves(_ tree: [KinogoTrack]) -> [LegacyLeaf] {
+        var result: [LegacyLeaf] = []
+        // «Сезон 1» в названии папки и «1 сезон» в `title2` — один и тот же
+        // номер, поэтому число ищем и до слова, и после.
+        func number(_ text: String, _ word: String) -> Int? {
+            let lower = text.lowercased()
+            let before = Self.matches(in: lower, pattern: "(\\d+)\\s*\(word)").first
+            let after = Self.matches(in: lower, pattern: "\(word)\\s*(\\d+)").first
+            return Int(before ?? "") ?? Int(after ?? "")
+        }
+        func walk(_ nodes: [KinogoTrack], season: Int?, episode: Int?) {
+            for node in nodes {
+                if let folder = node.folder, !folder.isEmpty {
+                    let title = replacingNbsp(plainText(node.title))
+                    walk(
+                        folder,
+                        season: season ?? number(title, "сезон"),
+                        episode: episode ?? number(title, "серия")
+                    )
+                } else if node.data != nil {
+                    let label = replacingNbsp(plainText(node.title2 ?? ""))
+                    result.append(
+                        LegacyLeaf(
+                            season: number(label, "сезон") ?? season,
+                            episode: number(label, "серия") ?? episode,
+                            track: node
+                        )
+                    )
+                }
+            }
+        }
+        walk(tree, season: nil, episode: nil)
+        return result
+    }
+
+    /// Лист, который играет выбранная серия: пара «сезон:серия» и название
+    /// озвучки. Нет названия в этой серии — первый лист серии, как и у
+    /// datavex: чужая озвучка хуже дорожки по умолчанию.
+    static func legacyLeaf(for episodeID: String?, trackID: String?, in tree: [KinogoTrack]) -> KinogoTrack? {
+        let leaves = legacyLeaves(tree)
+        let wanted = leaves.filter { leaf in
+            guard let episodeID else { return true }
+            let parts = episodeID.split(separator: ":").compactMap { Int($0) }
+            return parts.count == 2 && leaf.season == parts[0] && leaf.episode == parts[1]
+        }
+        return (wanted.first {
+            $0.track.id == trackID || plainText($0.track.title) == trackID
+        } ?? wanted.first)?.track
     }
 
     /// Карточка целиком одним заходом на сайт: страница и embed качаются по
@@ -382,12 +484,10 @@ struct KinogoExtractor {
         let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
 
         switch playlist {
-        case let .legacy(playerURL, tracks):
-            let options = Self.selectable(tracks)
-            guard let picked = options.first(where: { $0.id == trackID }) ?? options.first else {
-                throw KinogoError.playlistEmpty
-            }
-            let stream = try await loadStream(picked.track, playerURL: playerURL)
+        case let .legacy(playerURL, tree):
+            guard let picked = Self.legacyLeaf(for: episodeID, trackID: trackID, in: tree)
+            else { throw KinogoError.playlistEmpty }
+            let stream = try await loadStream(picked, playerURL: playerURL)
             guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
             let origin = URL(string: "https://\(playerURL.host ?? config.playerHosts.first ?? "")")
             return ResolvedStream(
@@ -558,12 +658,6 @@ struct KinogoExtractor {
         }
     }
 
-    /// Плоский список озвучек с устойчивым id: id плеера, а если его нет —
-    /// позиция. Тот же id видят `Track` и `resolve`.
-    static func selectable(_ leaves: [KinogoTrack]) -> [(id: String, track: KinogoTrack)] {
-        leaves.enumerated().map { (id: $0.element.id ?? "index-\($0.offset)", track: $0.element) }
-    }
-
     /// HTML страницы фильма: нужен и resolve, и диагностике (`info.parse`).
     func resolvePageHTML(pageURL: URL, baseURL: URL) async throws -> String {
         let pageHTTP = client.with(headers: ["Referer": baseURL.absoluteString])
@@ -628,7 +722,9 @@ struct KinogoExtractor {
         }
         let json = jsUnescape(packed)
         do {
-            return Self.flatten(try JSONDecoder().decode([KinogoTrack].self, from: json))
+            // Дерево отдаём как есть: у сериала по нему собираются сезоны и
+            // серии, у фильма это плоский список озвучек.
+            return try JSONDecoder().decode([KinogoTrack].self, from: json)
         } catch {
             throw KinogoError.playlistDecodeFailed
         }
@@ -727,11 +823,14 @@ struct KinogoExtractor {
     }
 }
 
-/// Узел плейлиста. У сериалов вложенность: сезон → серия → озвучки,
-/// поэтому `folder` разворачивается в плоский список перед выбором.
+/// Узел плейлиста. У сериалов вложенность: сезон → серия → озвучки.
 struct KinogoTrack: Decodable {
     let id: String?
     let title: String
+    /// У листа cinemar: «1 сезон 2 серия». По нему лист находит свою серию,
+    /// даже если папки переименуют. `var` — иначе синтезированный декодер
+    /// пропускает поле с начальным значением.
+    var title2: String? = nil
     let data: String?
     let folder: [KinogoTrack]?
 }

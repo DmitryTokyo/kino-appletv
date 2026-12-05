@@ -134,12 +134,20 @@ struct RecipeCheck {
                     : "datavex: фильм, дорожек звука \(inline.audioNames.count)",
                 started
             )
-        case let .legacy(_, legacy):
-            tracks = legacy
-            guard let track = tracks.first else {
+        case let .legacy(_, tree):
+            tracks = KinogoExtractor.flatten(tree)
+            let seasons = KinogoExtractor.seasons(from: playlist, schedule: [:])
+            let episodes = seasons.reduce(0) { $0 + $1.episodes.count }
+            guard let track = KinogoExtractor.legacyLeaves(tree).first?.track else {
                 return builder.failed(6, "плейлист пустой", started)
             }
-            builder.ok(6, "cinemar: \(tracks.count) дорожек, первая: \(track.title)", started)
+            builder.ok(
+                6,
+                seasons.isEmpty
+                    ? "cinemar: фильм, озвучек \(KinogoExtractor.voiceTracks(tree).count), первая: \(track.title)"
+                    : "cinemar: сезонов \(seasons.count), серий \(episodes)",
+                started
+            )
         }
 
         // 7. Плейлист: декод
@@ -148,7 +156,7 @@ struct RecipeCheck {
         case .inline:
             builder.skip(7, "плеер datavex: плейлист лежит в открытом виде", started)
         case .legacy:
-            builder.ok(7, "\(tracks.count) дорожек", started)
+            builder.ok(7, "\(tracks.count) листьев в дереве", started)
         }
 
         // 8. Мастер-плейлист: у datavex он уже в embed, у cinemar — за POST.
@@ -196,8 +204,9 @@ struct RecipeCheck {
                 throw KinogoError.playlistEmpty
             }
             return hls
-        case let .legacy(playerURL, tracks):
-            guard let track = tracks.first else { throw KinogoError.playlistEmpty }
+        case let .legacy(playerURL, tree):
+            guard let track = KinogoExtractor.legacyLeaves(tree).first?.track
+            else { throw KinogoError.playlistEmpty }
             return try await extractor.loadStream(track, playerURL: playerURL).file
         }
     }
