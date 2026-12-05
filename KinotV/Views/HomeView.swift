@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Главная — каркас: постоянный сайдбар и четыре ряда заглушек (#35).
+/// Главная — постоянный сайдбар и ряды (#35).
 ///
-/// Данные в ряды не приходят, пункты меню и карточки намеренно ничего не
-/// открывают: задача про вид экрана, а не про наполнение. Работает только
-/// поиск в правом верхнем углу — он открывается поверх главной, и сайдбар
-/// на нём уходит.
+/// «Продолжить просмотр» наполняется из `WatchedStore`; остальные три ряда —
+/// заглушки. Карточка продолжения открывает страницу фильма, поиск в правом
+/// верхнем углу тоже живой и открывается поверх главной.
 struct HomeView: View {
+    /// Фильм, открытый с карточки продолжения.
+    @State private var details: Movie?
+
     var body: some View {
         NavigationStack {
             HStack(spacing: 0) {
@@ -19,6 +21,13 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .background(Theme.Palette.background.ignoresSafeArea())
+            .navigationDestination(item: $details) { movie in
+                DetailView(
+                    movie: movie,
+                    source: SourceRegistry.make(ConfigStore.shared)
+                        .first { $0.name == movie.sourceName }
+                )
+            }
         }
     }
 
@@ -43,12 +52,12 @@ struct HomeView: View {
         .padding(.top, 40)
     }
 
-    /// Четыре ряда каркаса. Порядок и форма — концепция главной (#9):
-    /// «Продолжить просмотр» карточками 16:9, остальные три — постерами 2:3.
+    /// Ряды главной. «Продолжить просмотр» — из списка просмотренного,
+    /// остальные три пока заглушки: «Хочу посмотреть» постерами 2:3.
     private var rows: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Metrics.rowSpacing) {
-                SkeletonRow(title: "Продолжить просмотр", poster: false, count: 3)
+                ContinueRow { details = $0 }
                 SkeletonRow(title: "Хочу посмотреть", poster: true, count: 5)
                 SkeletonRow(title: "Обновления сериалов", poster: true, count: 5)
                 SkeletonRow(title: "Новинки кино", poster: true, count: 5)
