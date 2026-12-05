@@ -6,8 +6,14 @@ import SwiftUI
 /// и переживает недоступный домен источника. Постер тот же 2:3, что у
 /// остальных рядов: другой картинки у источника нет, а 16:9 из портретного
 /// постера вырезал бы середину.
+///
+/// Ряд стоит первым и потому задаёт вход в контент: свайп вправо из сайдбара
+/// ведёт на его первую карточку, свайп вверх с любой его карточки — на поиск
+/// (issue #52).
 struct ContinueRow: View {
     @ObservedObject private var watched = WatchedStore.shared
+    /// Фокус главной: у ряда две точки, куда стрелки ведут мимо геометрии.
+    var focus: FocusState<HomeFocus?>.Binding
     /// Карточку нажали: главная открывает страницу фильма.
     let onOpen: (Movie) -> Void
 
@@ -21,8 +27,12 @@ struct ContinueRow: View {
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Theme.Metrics.cardSpacing) {
-                        ForEach(entries) { entry in
-                            ContinueCard(entry: entry) {
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            ContinueCard(
+                                entry: entry,
+                                tag: index == 0 ? .firstCard : nil,
+                                focus: focus
+                            ) {
                                 onOpen(entry.movie)
                             }
                         }
@@ -50,6 +60,9 @@ private struct ContinueCard: View {
     static let posterHeight: CGFloat = 390
 
     let entry: WatchedEntry
+    /// Метка главной у первой карточки: на неё ведёт свайп вправо из сайдбара.
+    let tag: HomeFocus?
+    var focus: FocusState<HomeFocus?>.Binding
     let action: () -> Void
 
     @FocusState private var focused: Bool
@@ -71,11 +84,31 @@ private struct ContinueCard: View {
         return "Просмотрено \(Int((fraction * 100).rounded()))%"
     }
 
+    /// Подсветка одна на две причины: метка главной или обычный фокус движка.
+    private var isFocused: Bool {
+        tag.map { focus.wrappedValue == $0 } ?? focused
+    }
+
     private var titleColor: Color {
-        focused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary
+        isFocused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary
     }
 
     var body: some View {
+        // Поиск стоит в правом верхнем углу, далеко от карточки: движок фокуса
+        // сам вверх туда не ходит, поэтому верхний ряд ведёт на него руками.
+        Group {
+            if let tag {
+                card.focused(focus, equals: tag)
+            } else {
+                card.focused($focused)
+            }
+        }
+        .onMoveCommand { direction in
+            if direction == .up { focus.wrappedValue = .search }
+        }
+    }
+
+    private var card: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 poster
@@ -91,16 +124,15 @@ private struct ContinueCard: View {
                     .lineLimit(1)
             }
             .frame(width: Self.width, alignment: .leading)
-            .scaleEffect(focused ? Theme.Metrics.focusScale : 1, anchor: .center)
-            .shadow(color: Theme.Palette.shadow, radius: focused ? 18 : 8, y: focused ? 10 : 5)
-            .animation(.easeOut(duration: 0.15), value: focused)
-            .zIndex(focused ? 1 : 0)
+            .scaleEffect(isFocused ? Theme.Metrics.focusScale : 1, anchor: .center)
+            .shadow(color: Theme.Palette.shadow, radius: isFocused ? 18 : 8, y: isFocused ? 10 : 5)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+            .zIndex(isFocused ? 1 : 0)
             .hoverEffectDisabled()
         }
         .buttonStyle(.plain)
         .hoverEffectDisabled()
         .focusEffectDisabled()
-        .focused($focused)
         .frame(width: Self.width)
         .accessibilityLabel("\(entry.title), \(detail)")
     }
@@ -126,7 +158,7 @@ private struct ContinueCard: View {
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.Metrics.radiusCard)
                     .strokeBorder(Theme.Palette.focusRing, lineWidth: Theme.Metrics.focusRing)
-                    .opacity(focused ? 1 : 0)
+                    .opacity(isFocused ? 1 : 0)
             }
     }
 }
