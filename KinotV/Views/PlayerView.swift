@@ -239,7 +239,33 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
                     self.model.quality = StreamQuality.label(forWidth: Int(size.width))
                 }
                 self.model.isPaused = self.player?.timeControlStatus != .playing
+                self.noteWaiting(player: self.player, item: item)
             }
+        }
+
+        /// Ждёт данных — печатаем в журнал, чего именно ждёт: системные причины,
+        /// доступный битрейт и последнюю ошибку HTTP. Без этих трёх строк висящий
+        /// кружок не отличить от медленного сегмента.
+        private var waitingTicks = 0
+
+        private func noteWaiting(player: AVPlayer?, item: AVPlayerItem) {
+            guard let player, player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+                waitingTicks = 0
+                return
+            }
+            waitingTicks += 1
+            guard waitingTicks % 10 == 1 else { return }
+            let reason = player.reasonForWaitingToPlay?.rawValue ?? "-"
+            let status = item.status.rawValue
+            let error = item.error?.localizedDescription ?? "-"
+            let http = item.errorLog()?.events.last.map {
+                "\($0.errorStatusCode) \($0.errorComment ?? "-") \(($0.uri as NSString?)?.lastPathComponent ?? "-")"
+            } ?? "-"
+            let access = item.accessLog()?.events.last.map {
+                "bitrate=\($0.observedBitrate) stalls=\($0.numberOfStalls) dropped=\($0.numberOfDroppedVideoFrames)"
+            } ?? "-"
+            NSLog("kinotv-player: waiting %ds status=%d reason=%@ error=%@ http=%@ access=%@",
+                  (waitingTicks - 1) * 1, status, reason, error, http, access)
         }
 
         deinit {
