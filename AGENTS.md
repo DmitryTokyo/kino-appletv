@@ -107,4 +107,5 @@ issue #25. Во вьюхах нет hex и `Color(red:)`: нужен оттен�
 
 ## Ссылки
 
+- Решения и отвергнутые варианты: `docs/decisions.md`
 - Экстрактор hdvb на TS (механика iframe→m3u8): https://github.com/uafilms/core
