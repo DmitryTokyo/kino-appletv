@@ -189,6 +189,7 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
         /// `deinit` координатора и останавливается там же.
         let server: LocalStreamServer?
         private let model: PlayerInfoModel
+        private let diagnostics: PlaybackDiagnostics
         private let subtitle: String?
         private let onProgress: ((Double) -> Void)?
         private weak var player: AVPlayer?
@@ -202,11 +203,17 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
             onProgress: ((Double) -> Void)?
         ) {
             let isHLS = stream.url.pathExtension.lowercased() == "m3u8"
+            let title = stream.headers.isEmpty ? "Прямая ссылка" : model.info.sheetTitleLine
+            let audio = model.info.audio ?? "-"
+            let provider = stream.player ?? "-"
+            let diagnostics = PlaybackDiagnostics(context: "\(title) | audio=\(audio) | provider=\(provider)")
+            self.diagnostics = diagnostics
             self.server = isHLS
                 ? LocalStreamServer(
                     remoteURL: stream.url,
                     subtitles: stream.subtitles,
-                    duration: stream.duration
+                    duration: stream.duration,
+                    diagnostics: diagnostics
                 )
                 : nil
             self.model = model
@@ -216,6 +223,7 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
 
         func start(player: AVPlayer, stream: ResolvedStream) {
             self.player = player
+            diagnostics.record("start hls-proxy=\(server != nil)")
             if stream.audio != nil { selectAudio(stream, in: player) }
             if !stream.subtitles.isEmpty { selectSubtitles(in: player) }
             observer = player.addPeriodicTimeObserver(
@@ -243,29 +251,58 @@ private struct VideoPlayerController: UIViewControllerRepresentable {
             }
         }
 
-        /// Ждёт данных — печатаем в журнал, чего именно ждёт: системные причины,
-        /// доступный битрейт и последнюю ошибку HTTP. Без этих трёх строк висящий
-        /// кружок не отличить от медленного сегмента.
-        private var waitingTicks = 0
+        private var waitingSince: ContinuousClock.Instant?
+        private var lastReportAt = 0
+        private var reportedFailure = false
 
         private func noteWaiting(player: AVPlayer?, item: AVPlayerItem) {
-            guard let player, player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
-                waitingTicks = 0
+            guard let player else { return }
+            if item.status == .failed, !reportedFailure {
+                reportedFailure = true
+                reportPlayback("failed", player: player, item: item)
                 return
             }
-            waitingTicks += 1
-            guard waitingTicks % 10 == 1 else { return }
+            guard player.timeControlStatus == .waitingToPlayAtSpecifiedRate else {
+                if lastReportAt > 0, !reportedFailure {
+                    reportPlayback("waiting ended", player: player, item: item)
+                    diagnostics.endIncident()
+                }
+                waitingSince = nil
+                lastReportAt = 0
+                return
+            }
+            let now = ContinuousClock.now
+            if waitingSince == nil {
+                waitingSince = now
+                diagnostics.record("waiting position=\(player.currentTime().seconds)s")
+            }
+            let elapsed = Int(waitingSince?.duration(to: now).components.seconds ?? 0)
+            guard elapsed >= 8, lastReportAt == 0 || elapsed - lastReportAt >= 10, !reportedFailure else { return }
+            lastReportAt = elapsed
+            reportPlayback("waiting \(elapsed)s", player: player, item: item)
+        }
+
+        private func reportPlayback(_ state: String, player: AVPlayer, item: AVPlayerItem) {
+            let time = player.currentTime()
+            let buffered = item.loadedTimeRanges
+                .map(\.timeRangeValue)
+                .first(where: { $0.containsTime(time) })
+                .map { $0.end.seconds - time.seconds } ?? 0
             let reason = player.reasonForWaitingToPlay?.rawValue ?? "-"
-            let status = item.status.rawValue
-            let error = item.error?.localizedDescription ?? "-"
-            let http = item.errorLog()?.events.last.map {
-                "\($0.errorStatusCode) \($0.errorComment ?? "-") \(($0.uri as NSString?)?.lastPathComponent ?? "-")"
-            } ?? "-"
-            let access = item.accessLog()?.events.last.map {
-                "bitrate=\($0.observedBitrate) stalls=\($0.numberOfStalls) dropped=\($0.numberOfDroppedVideoFrames)"
-            } ?? "-"
-            NSLog("kinotv-player: waiting %ds status=%d reason=%@ error=%@ http=%@ access=%@",
-                  (waitingTicks - 1) * 1, status, reason, error, http, access)
+            let error = item.error.map { $0 as NSError }
+            let lastError = item.errorLog()?.events.last
+            let access = item.accessLog()?.events.last
+            let failedResource = lastError?.uri
+                .flatMap { URL(string: $0) }
+                .map { PlaybackDiagnostics.resourceID($0.path) } ?? "-"
+            let message = "\(state) position=\(time.seconds)s buffer=\(buffered)s "
+                + "status=\(item.status.rawValue) reason=\(reason) empty=\(item.isPlaybackBufferEmpty) "
+                + "error=\(error?.domain ?? "-")/\(error?.code ?? 0) "
+                + "avError=\(lastError?.errorDomain ?? "-")/\(lastError?.errorStatusCode ?? 0) "
+                + "resource=\(failedResource) stalls=\(access?.numberOfStalls ?? 0)"
+            NSLog("kinotv-player: %@", message)
+            diagnostics.record(message)
+            diagnostics.report(message)
         }
 
         deinit {

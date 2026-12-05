@@ -113,3 +113,18 @@ xcodegen generate
 - Приложения, поставленные так, видны в Settings → Apps и удаляются там же.
 - Если апка падает при запуске на приставке, смотреть лог: Xcode → Window →
   Devices and Simulators → выбрать Apple TV → Open Console.
+
+## Журнал зависаний
+
+Если плеер ждёт данные от 8 секунд или завершает воспроизведение с ошибкой,
+KinotV сохраняет последние запросы прокси и состояние буфера на Apple TV.
+В отчёте есть дата, название, серия, озвучка, позиция и коды ошибок.
+Хранятся до восьми отчётов в системном кеше приложения.
+
+Забрать отчёты с сопряжённой приставки:
+
+```bash
+xcrun devicectl device copy from --device "<имя или ID Apple TV>" \
+  --domain-type appDataContainer --domain-identifier com.dmitrytokyo.kinotv \
+  --source Library/Caches/PlaybackDiagnostics --destination /tmp/kinotv-playback
+```
