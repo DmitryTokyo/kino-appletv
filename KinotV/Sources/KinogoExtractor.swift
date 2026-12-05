@@ -217,6 +217,19 @@ struct KinogoExtractor {
             case let .inline(url, _): url
             }
         }
+
+        /// Имя плеера для шторки и диагностики — по хосту ответившего кандидата,
+        /// а не по семейству разбора: см. `playerName(for:)`.
+        var player: String { KinogoExtractor.playerName(for: playerURL) }
+    }
+
+    /// `cinemar.cc` → «cinemar», `api.datavex.ws` → «datavex»: хост ответившего
+    /// кандидата без служебных поддоменов. Одна точка правды: имя показывают и
+    /// шторка плеера (`ResolvedStream.player`), и диагностика.
+    static func playerName(for url: URL) -> String {
+        let labels = (url.host ?? "").split(separator: ".")
+        let name = labels.first { !["www", "api"].contains($0) }
+        return name.map(String.init) ?? "плеер"
     }
 
     func playlist(pageURL: URL, baseURL: URL) async throws -> Playlist {
@@ -494,7 +507,8 @@ struct KinogoExtractor {
                 url: streamURL,
                 headers: Self.headers(for: playerURL, config: config),
                 subtitles: Self.subtitleTracks(stream.subtitle, base: origin ?? playerURL),
-                duration: stream.duration
+                duration: stream.duration,
+                player: playlist.player
             )
 
         case let .inline(playerURL, player):
@@ -529,7 +543,8 @@ struct KinogoExtractor {
                 audio: Self.audioIndex(trackID, names: names),
                 audioCount: names.count,
                 subtitles: Self.subtitleTracks(subtitles),
-                duration: duration
+                duration: duration,
+                player: playlist.player
             )
         }
     }

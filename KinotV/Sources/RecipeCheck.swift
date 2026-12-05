@@ -130,8 +130,8 @@ struct RecipeCheck {
             builder.ok(
                 6,
                 series > 0
-                    ? "datavex: сезонов \(series), серий \(episodes)"
-                    : "datavex: фильм, дорожек звука \(inline.audioNames.count)",
+                    ? "\(playlist.player): сезонов \(series), серий \(episodes)"
+                    : "\(playlist.player): фильм, дорожек звука \(inline.audioNames.count)",
                 started
             )
         case let .legacy(_, tree):
@@ -144,8 +144,8 @@ struct RecipeCheck {
             builder.ok(
                 6,
                 seasons.isEmpty
-                    ? "cinemar: фильм, озвучек \(KinogoExtractor.voiceTracks(tree).count), первая: \(track.title)"
-                    : "cinemar: сезонов \(seasons.count), серий \(episodes)",
+                    ? "\(playlist.player): фильм, озвучек \(KinogoExtractor.voiceTracks(tree).count), первая: \(track.title)"
+                    : "\(playlist.player): сезонов \(seasons.count), серий \(episodes)",
                 started
             )
         }
@@ -154,7 +154,7 @@ struct RecipeCheck {
         started = Date()
         switch playlist {
         case .inline:
-            builder.skip(7, "плеер datavex: плейлист лежит в открытом виде", started)
+            builder.skip(7, "плеер \(playlist.player): плейлист лежит в открытом виде", started)
         case .legacy:
             builder.ok(7, "\(tracks.count) листьев в дереве", started)
         }

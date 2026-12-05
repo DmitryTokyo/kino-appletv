@@ -37,6 +37,8 @@ struct ResolveChainTests {
                 + "1ee41bbab1a27ed65c3725f8f9db7488782a4ff7/rus.vtt"
         )
         #expect(stream.duration == 8220)
+        // Имя плеера приходит из того же места, где выбран ответивший кандидат.
+        #expect(stream.player == "cinemar")
     }
 
     @Test("Три запроса: страница, embed, API — с нужными Referer")
