@@ -35,8 +35,15 @@ fi
 echo "$NAME ($UDID)"
 
 step "Сборка с подписью"
+# Штамп: дата и коммит. Видно в «Настройках» и в
+# `xcrun devicectl device info apps` — так понятно, какая сборка на приставке.
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+STAMP="$(date +%Y%m%d%H%M)-$(git rev-parse --short HEAD)"
+[ "$BRANCH" = "main" ] || STAMP="$STAMP-${BRANCH//\//-}"
+echo "Сборка: $STAMP"
 xcodebuild -project KinotV.xcodeproj -scheme KinotV -configuration Debug \
     -destination "id=$UDID" -derivedDataPath .tmp/build \
+    CURRENT_PROJECT_VERSION="$STAMP" \
     -allowProvisioningUpdates build | tail -5
 
 APP=.tmp/build/Build/Products/Debug-appletvos/KinotV.app
@@ -49,4 +56,5 @@ step "Запуск"
 xcrun devicectl device process launch --device "$CDID" com.dmitrytokyo.kinotv | tail -2
 
 echo
-echo "Готово: приложение запущено на $NAME. Подпись бесплатного Apple ID живёт 7 дней."
+echo "Готово: приложение запущено на $NAME. Сборка $STAMP."
+echo "Подпись бесплатного Apple ID живёт 7 дней: просрочилась — этот скрипт."

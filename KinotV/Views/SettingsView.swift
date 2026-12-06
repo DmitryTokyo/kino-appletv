@@ -54,6 +54,11 @@ struct SettingsView: View {
                     }
                 }
                 .padding(.top, 8)
+
+                // Что за сборка стоит на приставке: штамп ставит tools/deploy.sh.
+                Text("Сборка \(BuildStamp.text(Bundle.main.infoDictionary ?? [:]))")
+                    .font(Theme.Text.caption)
+                    .foregroundStyle(Theme.Palette.textSecondary)
             }
             .padding(Theme.Metrics.contentPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
