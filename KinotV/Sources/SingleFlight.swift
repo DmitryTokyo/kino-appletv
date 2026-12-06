@@ -21,12 +21,17 @@ final class SingleFlight<Value> {
     private let lock = NSLock()
     private var jobs: [String: Job] = [:]
 
+    /// Только для тестов: вызывается, когда запрос встал ждать чужую загрузку.
+    /// Без него тест не отличит «второй уже ждёт» от «второй ещё не дошёл».
+    var onWait: (() -> Void)?
+
     /// `work` вызывается один раз на ключ, остальные ждут и получают тот же
     /// результат, в том числе `nil`.
     func run(_ key: String, _ work: () -> Value?) -> Value? {
         lock.lock()
         if let job = jobs[key] {
             lock.unlock()
+            onWait?()
             job.group.wait()
             return job.value
         }

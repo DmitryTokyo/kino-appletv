@@ -5,6 +5,7 @@ final class SingleFlightTests: XCTestCase {
         let flight = SingleFlight<String>()
         let started = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
+        let joined = DispatchSemaphore(value: 0)
         var workCalls = 0
         let lock = NSLock()
 
@@ -21,6 +22,7 @@ final class SingleFlightTests: XCTestCase {
         }
 
         started.wait()
+        flight.onWait = { joined.signal() }
         let second = expectation(description: "второй")
         DispatchQueue.global().async {
             let value = flight.run("a") {
@@ -31,6 +33,7 @@ final class SingleFlightTests: XCTestCase {
             second.fulfill()
         }
 
+        joined.wait()
         release.signal()
         wait(for: [first, second], timeout: 5)
         XCTAssertEqual(lock.withLock { workCalls }, 1)
@@ -58,6 +61,7 @@ final class SingleFlightTests: XCTestCase {
         let flight = SingleFlight<Int>()
         let started = DispatchSemaphore(value: 0)
         let release = DispatchSemaphore(value: 0)
+        let joined = DispatchSemaphore(value: 0)
 
         let first = expectation(description: "первый")
         DispatchQueue.global().async {
@@ -70,12 +74,14 @@ final class SingleFlightTests: XCTestCase {
         }
 
         started.wait()
+        flight.onWait = { joined.signal() }
         let second = expectation(description: "второй")
         DispatchQueue.global().async {
             XCTAssertNil(flight.run("a") { 42 })
             second.fulfill()
         }
 
+        joined.wait()
         release.signal()
         wait(for: [first, second], timeout: 5)
     }
