@@ -40,4 +40,23 @@ final class PlayerChoiceTests: XCTestCase {
         )
         XCTAssertEqual(urls.map(\.host), ["cinemar.cc"])
     }
+
+    func testChosenPlayerGoesFirst() {
+        let urls = KinogoExtractor.playerIframes(
+            in: html,
+            playerHosts: ["cinemar.cc", "api.datavex.ws"],
+            preferring: "datavex"
+        )
+        XCTAssertEqual(urls.map(\.host), ["api.datavex.ws", "cinemar.cc"])
+    }
+
+    func testChoiceWinsOverPlayingPlayer() {
+        let urls = KinogoExtractor.playerIframes(
+            in: html,
+            playerHosts: ["cinemar.cc", "api.datavex.ws"],
+            preferring: "datavex",
+            avoiding: "cinemar"
+        )
+        XCTAssertEqual(urls.map(\.host), ["api.datavex.ws", "cinemar.cc"])
+    }
 }

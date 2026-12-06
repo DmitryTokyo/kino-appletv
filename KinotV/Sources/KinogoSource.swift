@@ -10,6 +10,15 @@ import Foundation
 final class KinogoSource: VideoSource {
     let name: String
 
+    /// Имена плееров из конфига: «cinemar», «datavex». Между ними выбор на
+    /// карточке; порядок — порядок в конфиге.
+    var playerNames: [String] {
+        var seen = Set<String>()
+        return config.playerHosts
+            .map(KinogoExtractor.playerName(forHost:))
+            .filter { seen.insert($0).inserted }
+    }
+
     private let config: SourceConfig
     private let extractor: KinogoExtractor
     private let pool: BaseURLPool
@@ -48,12 +57,13 @@ final class KinogoSource: VideoSource {
         )
     }
 
-    /// Тот же поток другим плеером: `avoiding` — имя играющего. Нет второго
-    /// плеера или он не ответил — ошибка, поток остаётся прежним.
+    /// Тот же поток другим плеером: `preferring` — выбранный человеком,
+    /// `avoiding` — играющий сейчас (переключение в плеере).
     func resolve(
         _ movie: Movie,
         track: Track?,
         episode: Episode?,
+        preferring preferred: String?,
         avoiding player: String?
     ) async throws -> ResolvedStream {
         try await extractor.resolve(
@@ -61,6 +71,7 @@ final class KinogoSource: VideoSource {
             baseURL: movie.pageURL.origin,
             trackID: track?.id,
             episodeID: episode?.id,
+            preferring: preferred,
             avoiding: player
         )
     }

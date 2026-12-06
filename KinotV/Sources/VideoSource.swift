@@ -110,12 +110,17 @@ protocol VideoSource {
     /// Поток серии и/или выбранной озвучки; `nil` — то, что источник считает
     /// первым: у фильма первая озвучка, у сериала первая серия.
     func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream
-    /// Тот же поток другим плеером источника: `avoiding` — имя играющего.
-    /// Переключение в плеере: источник без второго плеера бросает ошибку.
+    /// Плееры источника, между которыми можно выбирать: «cinemar», «datavex».
+    /// Пусто — выбора нет, играет единственный.
+    var playerNames: [String] { get }
+    /// Тот же поток другим плеером источника: `preferring` — выбранный
+    /// человеком, `avoiding` — играющий сейчас. Источник без второго плеера
+    /// ошибку не бросает, а играет то, что умеет.
     func resolve(
         _ movie: Movie,
         track: Track?,
         episode: Episode?,
+        preferring preferred: String?,
         avoiding player: String?
     ) async throws -> ResolvedStream
     /// Карточка фильма для внутренней страницы. Источники без неё (прямая
@@ -145,6 +150,8 @@ extension VideoSource {
     func tracks(_ movie: Movie) async throws -> [Track] { [] }
     func seasons(_ movie: Movie) async throws -> [Season] { [] }
     func subtitles(_ movie: Movie) async throws -> [Track] { [] }
+    /// У источника один плеер — выбора нет.
+    var playerNames: [String] { [] }
 
     /// По умолчанию — те же четыре запроса по очереди. Источник, у которого
     /// они делят одну страницу, переопределяет и качает её один раз.
@@ -167,6 +174,7 @@ extension VideoSource {
         _ movie: Movie,
         track: Track?,
         episode: Episode?,
+        preferring preferred: String?,
         avoiding player: String?
     ) async throws -> ResolvedStream {
         try await resolve(movie, track: track, episode: episode)
