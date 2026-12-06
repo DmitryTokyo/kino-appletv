@@ -36,6 +36,9 @@ targets:
       path: KinotV/Info.plist
       properties:
         CFBundleDisplayName: KinotV
+        # Штамп сборки: дата и коммит. Подставляет tools/deploy.sh,
+        # иначе остаётся «1» — сборка из Xcode и CI.
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         # Плеер ходит на http://127.0.0.1:<порт> — локальный прокси для HLS.
@@ -48,6 +51,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dmitrytokyo.kinotv
+        CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: XWBB24PYKP  # Personal Team, бесплатный Apple ID
@@ -77,6 +81,7 @@ targets:
       - KinotV/Sources/StreamQuality.swift
       - KinotV/Sources/SocketOptions.swift
       - KinotV/Sources/HLSSubtitles.swift
+      - KinotV/Sources/BuildStamp.swift
       - KinotV/Sources/PlaybackStore.swift
     settings:
       base:
