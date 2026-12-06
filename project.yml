@@ -82,6 +82,7 @@ targets:
       - KinotV/Sources/SocketOptions.swift
       - KinotV/Sources/HLSSubtitles.swift
       - KinotV/Sources/BuildStamp.swift
+      - KinotV/Sources/SingleFlight.swift
       - KinotV/Sources/PlaybackStore.swift
     settings:
       base:
