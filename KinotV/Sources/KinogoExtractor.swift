@@ -172,7 +172,7 @@ struct KinogoExtractor {
     /// Возвращаем все кандидаты по порядку, известные хосты первыми: семейство
     /// плеера у страниц разное (`cinemar.cc`, `api.datavex.ws`), и живой
     /// оказывается не всегда первый. Относительные пути — постеры, их отсекаем.
-    static func playerIframes(in html: String, playerHosts: [String]) -> [URL] {
+    static func playerIframes(in html: String, playerHosts: [String], avoiding player: String? = nil) -> [URL] {
         let urls = matches(in: html, pattern: KinogoRecipe.lazySource)
             .compactMap(URL.init(string:))
             .filter { url in
@@ -184,7 +184,11 @@ struct KinogoExtractor {
             return playerHosts.contains { host == $0 || host.hasSuffix(".\($0)") }
         }
         var seen = Set<String>()
-        return (known + urls).filter { seen.insert($0.absoluteString).inserted }
+        let ordered = (known + urls).filter { seen.insert($0.absoluteString).inserted }
+        guard let player else { return ordered }
+        // Переключение ищет другой плеер: тот, что играет сейчас, уходит в конец.
+        return ordered.filter { playerName(for: $0) != player }
+            + ordered.filter { playerName(for: $0) == player }
     }
 
     /// Первый кандидат. Одна страница — один плеер хватает диагностике.
@@ -232,15 +236,19 @@ struct KinogoExtractor {
         return name.map(String.init) ?? "плеер"
     }
 
-    func playlist(pageURL: URL, baseURL: URL) async throws -> Playlist {
+    func playlist(pageURL: URL, baseURL: URL, avoiding player: String? = nil) async throws -> Playlist {
         let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
-        return try await playlist(in: pageHTML, pageURL: pageURL)
+        return try await playlist(in: pageHTML, pageURL: pageURL, avoiding: player)
     }
 
     /// Разбор embed-страниц по уже скачанной страницы фильма: `seasons()` не
     /// ходит за ней дважды.
-    func playlist(in pageHTML: String, pageURL: URL) async throws -> Playlist {
-        let candidates = Self.playerIframes(in: pageHTML, playerHosts: config.playerHosts)
+    func playlist(in pageHTML: String, pageURL: URL, avoiding player: String? = nil) async throws -> Playlist {
+        let candidates = Self.playerIframes(
+            in: pageHTML,
+            playerHosts: config.playerHosts,
+            avoiding: player
+        )
         guard !candidates.isEmpty else { throw KinogoError.playerIframeNotFound }
 
         let embedHTTP = client.with(headers: ["Referer": pageURL.absoluteString])
@@ -492,9 +500,10 @@ struct KinogoExtractor {
         pageURL: URL,
         baseURL: URL,
         trackID: String? = nil,
-        episodeID: String? = nil
+        episodeID: String? = nil,
+        avoiding player: String? = nil
     ) async throws -> ResolvedStream {
-        let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL)
+        let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL, avoiding: player)
 
         switch playlist {
         case let .legacy(playerURL, tree):

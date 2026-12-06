@@ -48,6 +48,23 @@ final class KinogoSource: VideoSource {
         )
     }
 
+    /// Тот же поток другим плеером: `avoiding` — имя играющего. Нет второго
+    /// плеера или он не ответил — ошибка, поток остаётся прежним.
+    func resolve(
+        _ movie: Movie,
+        track: Track?,
+        episode: Episode?,
+        avoiding player: String?
+    ) async throws -> ResolvedStream {
+        try await extractor.resolve(
+            pageURL: movie.pageURL,
+            baseURL: movie.pageURL.origin,
+            trackID: track?.id,
+            episodeID: episode?.id,
+            avoiding: player
+        )
+    }
+
     func tracks(_ movie: Movie) async throws -> [Track] {
         try await extractor.tracks(pageURL: movie.pageURL, baseURL: movie.pageURL.origin)
     }

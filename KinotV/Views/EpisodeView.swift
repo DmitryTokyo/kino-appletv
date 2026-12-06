@@ -198,7 +198,16 @@ struct EpisodeView: View {
                 PlayerView(
                     stream: stream,
                     info: PlaybackInfo(title: title, episode: episode, audio: track?.title),
-                    subtitle: subtitle?.title
+                    subtitle: subtitle?.title,
+                    alternate: { playing in
+                        guard let source else { return nil }
+                        return try? await source.resolve(
+                            movie,
+                            track: track,
+                            episode: episode,
+                            avoiding: playing
+                        )
+                    }
                 ) { progress in
                     // 90% серии — просмотрена эта серия, а не сериал целиком.
                     watched.setProgress(progress, episode: episode, of: movie, seasons: seasons)
