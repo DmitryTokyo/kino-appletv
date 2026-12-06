@@ -110,6 +110,14 @@ protocol VideoSource {
     /// Поток серии и/или выбранной озвучки; `nil` — то, что источник считает
     /// первым: у фильма первая озвучка, у сериала первая серия.
     func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream
+    /// Тот же поток другим плеером источника: `avoiding` — имя играющего.
+    /// Переключение в плеере: источник без второго плеера бросает ошибку.
+    func resolve(
+        _ movie: Movie,
+        track: Track?,
+        episode: Episode?,
+        avoiding player: String?
+    ) async throws -> ResolvedStream
     /// Карточка фильма для внутренней страницы. Источники без неё (прямая
     /// ссылка) возвращают nil — страница тогда показывает только название.
     func info(_ movie: Movie) async throws -> MovieInfo?
@@ -152,5 +160,15 @@ extension VideoSource {
     /// Самый частый вызов: играем то, что источник считает первым.
     func resolve(_ movie: Movie) async throws -> ResolvedStream {
         try await resolve(movie, track: nil, episode: nil)
+    }
+
+    /// У источника один плеер — переключать некуда.
+    func resolve(
+        _ movie: Movie,
+        track: Track?,
+        episode: Episode?,
+        avoiding player: String?
+    ) async throws -> ResolvedStream {
+        try await resolve(movie, track: track, episode: episode)
     }
 }

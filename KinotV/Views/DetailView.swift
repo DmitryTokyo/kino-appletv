@@ -249,7 +249,16 @@ struct DetailView: View {
                 PlayerView(
                     stream: stream,
                     info: PlaybackInfo(title: title, audio: selectedTrack?.title),
-                    subtitle: selectedSubtitle?.title
+                    subtitle: selectedSubtitle?.title,
+                    alternate: { playing in
+                        guard let source else { return nil }
+                        return try? await source.resolve(
+                            movie,
+                            track: selectedTrack,
+                            episode: nil,
+                            avoiding: playing
+                        )
+                    }
                 ) { progress in
                     // Прогресс из плеера: 90% — фильм считается досмотренным.
                     watched.setProgress(progress, for: movie)
