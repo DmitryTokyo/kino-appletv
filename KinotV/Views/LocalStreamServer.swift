@@ -32,6 +32,13 @@ final class LocalStreamServer {
     /// параллельно, и без кеша каждый кусок тянул бы весь сегмент из сети
     /// заново. Держим не больше ~90 МБ — это примерно полторы минуты кино.
     private let cache = NSCache<NSString, NSData>()
+    /// Плеер просит один адрес помногу раз подряд: качает первый, остальные
+    /// ждут его результат. Иначе тринадцать загрузок одного сегмента давят
+    /// на CDN, и он рвёт соединение — 06.12.2026 это и висело в журнале.
+    private let singleFlight = SingleFlight<Payload>()
+    /// Сколько загрузок к CDN идёт одновременно. Плеер на старте просит
+    /// больше десяти сегментов сразу, а десятки соединений CDN не держит.
+    private let upstream = DispatchSemaphore(value: 4)
     private let queue = DispatchQueue(label: "kinotv.local-stream", attributes: .concurrent)
     private let userAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
@@ -384,10 +391,13 @@ final class LocalStreamServer {
 
     /// Синхронный запрос: `serve` и так на своём потоке, а ретраи нужны и
     /// плейлистам (мастер «Крёстного отца» отдаёт 502), и сегментам.
+    ///
+    /// Один адрес качает только первый запрос, остальные ждут его результат:
+    /// повторные загрузки того же сегмента бьют по CDN и забивают память.
     private func fetch(_ url: URL, trace: String) -> Payload? {
         let key = url.absoluteString as NSString
         if let hit = cache.object(forKey: key) {
-            note("cache \(trace)")
+            note("cache \(trace) via=\(Self.label(url))")
             return Payload(
                 data: hit as Data,
                 status: 200,
@@ -395,6 +405,13 @@ final class LocalStreamServer {
                 finalURL: url
             )
         }
+        return singleFlight.run(key as String) { [self] in
+            download(url, trace: trace)
+        }
+    }
+
+    private func download(_ url: URL, trace: String) -> Payload? {
+        let via = Self.label(url)
         for attempt in 1...3 {
             let started = Date()
             var request = URLRequest(url: url, timeoutInterval: 60)
@@ -403,17 +420,21 @@ final class LocalStreamServer {
 
             var result: Result<Payload, Error>?
             let done = DispatchSemaphore(value: 0)
+            upstream.wait()
             session.dataTask(with: request) { data, response, error in
-                defer { done.signal() }
+                defer {
+                    done.signal()
+                    self.upstream.signal()
+                }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 if let error {
                     let failure = error as NSError
-                    self.note("upstream \(trace) attempt=\(attempt) error=\(failure.domain)/\(failure.code) \(Self.took(started))")
+                    self.note("upstream \(trace) attempt=\(attempt) error=\(failure.domain)/\(failure.code) \(Self.took(started)) via=\(via)")
                     result = .failure(error)
                     return
                 }
                 guard let data, status == 200 || status == 206 else {
-                    self.note("upstream \(trace) attempt=\(attempt) HTTP=\(status) \(Self.took(started))")
+                    self.note("upstream \(trace) attempt=\(attempt) HTTP=\(status) \(Self.took(started)) via=\(via)")
                     result = .failure(URLError(.badServerResponse))
                     return
                 }
@@ -429,15 +450,28 @@ final class LocalStreamServer {
             done.wait()
 
             if case .success(let payload)? = result {
-                note("upstream \(trace) attempt=\(attempt) HTTP=\(payload.status) \(Self.took(started))")
+                note("upstream \(trace) attempt=\(attempt) HTTP=\(payload.status) \(Self.took(started)) via=\(via)")
                 if Self.isSegment(payload.contentType) {
-                    cache.setObject(payload.data as NSData, forKey: key, cost: payload.data.count)
+                    cache.setObject(
+                        payload.data as NSData,
+                        forKey: url.absoluteString as NSString,
+                        cost: payload.data.count
+                    )
                 }
                 return payload
             }
-            if attempt < 3 { Thread.sleep(forTimeInterval: 0.3 * pow(3, Double(attempt - 1))) }
+            // Пауза перед повтором: три запроса подряд без неё только
+            // усиливают давление на CDN, который уже рвёт соединение.
+            if attempt < 3 { Thread.sleep(forTimeInterval: attempt == 1 ? 0.5 : 1.5) }
         }
         return nil
+    }
+
+    /// Хост и имя файла без токена: в журнале видно, что именно не отдалось —
+    /// плейлист или сегмент и с какого хоста. Адреса целиком не пишем.
+    private static func label(_ url: URL) -> String {
+        let name = url.lastPathComponent
+        return "\(url.host ?? "-")/\(name.isEmpty ? "-" : name)"
     }
 
     /// Сегмент, а не плейлист и не субтитр: их и держим в памяти.
