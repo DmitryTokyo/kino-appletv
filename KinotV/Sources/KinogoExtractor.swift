@@ -172,7 +172,12 @@ struct KinogoExtractor {
     /// Возвращаем все кандидаты по порядку, известные хосты первыми: семейство
     /// плеера у страниц разное (`cinemar.cc`, `api.datavex.ws`), и живой
     /// оказывается не всегда первый. Относительные пути — постеры, их отсекаем.
-    static func playerIframes(in html: String, playerHosts: [String], avoiding player: String? = nil) -> [URL] {
+    static func playerIframes(
+        in html: String,
+        playerHosts: [String],
+        preferring preferred: String? = nil,
+        avoiding player: String? = nil
+    ) -> [URL] {
         let urls = matches(in: html, pattern: KinogoRecipe.lazySource)
             .compactMap(URL.init(string:))
             .filter { url in
@@ -185,10 +190,16 @@ struct KinogoExtractor {
         }
         var seen = Set<String>()
         let ordered = (known + urls).filter { seen.insert($0.absoluteString).inserted }
-        guard let player else { return ordered }
-        // Переключение ищет другой плеер: тот, что играет сейчас, уходит в конец.
-        return ordered.filter { playerName(for: $0) != player }
-            + ordered.filter { playerName(for: $0) == player }
+        guard preferred != nil || player != nil else { return ordered }
+        // Выбранный человеком плеер идёт первым, играющий сейчас — последним:
+        // переключение в плеере ищет именно другой.
+        let first = preferred.map { name in ordered.filter { playerName(for: $0) == name } } ?? []
+        let last = player.map { name in ordered.filter { playerName(for: $0) == name } } ?? []
+        let middle = ordered.filter { url in
+            let name = playerName(for: url)
+            return name != preferred && name != player
+        }
+        return first + middle + last
     }
 
     /// Первый кандидат. Одна страница — один плеер хватает диагностике.
@@ -231,22 +242,38 @@ struct KinogoExtractor {
     /// кандидата без служебных поддоменов. Одна точка правды: имя показывают и
     /// шторка плеера (`ResolvedStream.player`), и диагностика.
     static func playerName(for url: URL) -> String {
-        let labels = (url.host ?? "").split(separator: ".")
+        playerName(forHost: url.host ?? "")
+    }
+
+    /// `cinemar.cc` → «cinemar», `api.datavex.ws` → «datavex».
+    static func playerName(forHost host: String) -> String {
+        let labels = host.split(separator: ".")
         let name = labels.first { !["www", "api"].contains($0) }
         return name.map(String.init) ?? "плеер"
     }
 
-    func playlist(pageURL: URL, baseURL: URL, avoiding player: String? = nil) async throws -> Playlist {
+    func playlist(
+        pageURL: URL,
+        baseURL: URL,
+        preferring preferred: String? = nil,
+        avoiding player: String? = nil
+    ) async throws -> Playlist {
         let pageHTML = try await resolvePageHTML(pageURL: pageURL, baseURL: baseURL)
-        return try await playlist(in: pageHTML, pageURL: pageURL, avoiding: player)
+        return try await playlist(in: pageHTML, pageURL: pageURL, preferring: preferred, avoiding: player)
     }
 
     /// Разбор embed-страниц по уже скачанной страницы фильма: `seasons()` не
     /// ходит за ней дважды.
-    func playlist(in pageHTML: String, pageURL: URL, avoiding player: String? = nil) async throws -> Playlist {
+    func playlist(
+        in pageHTML: String,
+        pageURL: URL,
+        preferring preferred: String? = nil,
+        avoiding player: String? = nil
+    ) async throws -> Playlist {
         let candidates = Self.playerIframes(
             in: pageHTML,
             playerHosts: config.playerHosts,
+            preferring: preferred,
             avoiding: player
         )
         guard !candidates.isEmpty else { throw KinogoError.playerIframeNotFound }
@@ -501,9 +528,15 @@ struct KinogoExtractor {
         baseURL: URL,
         trackID: String? = nil,
         episodeID: String? = nil,
+        preferring preferred: String? = nil,
         avoiding player: String? = nil
     ) async throws -> ResolvedStream {
-        let playlist = try await playlist(pageURL: pageURL, baseURL: baseURL, avoiding: player)
+        let playlist = try await playlist(
+            pageURL: pageURL,
+            baseURL: baseURL,
+            preferring: preferred,
+            avoiding: player
+        )
 
         switch playlist {
         case let .legacy(playerURL, tree):

@@ -98,8 +98,19 @@ struct EpisodeView: View {
                                 .padding(.top, 18)
                         }
 
-                        if episode.tracks.count > 1 || !episode.subtitles.isEmpty {
+                        if episode.tracks.count > 1 || !episode.subtitles.isEmpty
+                            || (source?.playerNames.count ?? 0) > 1 {
                             VStack(alignment: .leading, spacing: 14) {
+                                if let players = source?.playerNames, players.count > 1 {
+                                    HStack(spacing: 18) {
+                                        Text("Плеер")
+                                            .font(Theme.Text.label)
+                                            .foregroundStyle(Theme.Palette.textTertiary)
+
+                                        PlayerMenu(players: players, selection: playerChoice)
+                                    }
+                                }
+
                                 if episode.tracks.count > 1 {
                                     HStack(spacing: 18) {
                                         Text("Озвучка")
@@ -205,6 +216,7 @@ struct EpisodeView: View {
                             movie,
                             track: track,
                             episode: episode,
+                            preferring: nil,
                             avoiding: playing
                         )
                     }
@@ -223,6 +235,14 @@ struct EpisodeView: View {
         track = episode.tracks.first { $0.id == playback.audio(for: movie) }
             ?? episode.tracks.first
         subtitle = episode.subtitles.first { $0.id == playback.subtitles(for: movie) }
+    }
+
+    /// Выбор плеера на фильм: «Авто» или имя из конфига.
+    private var playerChoice: Binding<String?> {
+        Binding(
+            get: { playback.player(for: movie) },
+            set: { playback.setPlayer($0, for: movie) }
+        )
     }
 
     /// «49 мин · 21 ноя 2026» — что источник говорит об этой серии.
@@ -244,7 +264,13 @@ struct EpisodeView: View {
             playFailed = false
             status = "Готовлю поток…"
             do {
-                stream = try await source.resolve(movie, track: track, episode: episode)
+                stream = try await source.resolve(
+                    movie,
+                    track: track,
+                    episode: episode,
+                    preferring: playback.player(for: movie),
+                    avoiding: nil
+                )
                 status = ""
             } catch {
                 // Имя ошибки (`episodeNotFound`) человеку ничего не говорит:

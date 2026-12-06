@@ -256,6 +256,7 @@ struct DetailView: View {
                             movie,
                             track: selectedTrack,
                             episode: nil,
+                            preferring: nil,
                             avoiding: playing
                         )
                     }
@@ -274,6 +275,16 @@ struct DetailView: View {
     /// где оно есть.
     private var trackChoices: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if let players = source?.playerNames, players.count > 1 {
+                HStack(spacing: 18) {
+                    Text("Плеер")
+                        .font(Theme.Text.label)
+                        .foregroundStyle(Theme.Palette.textTertiary)
+
+                    PlayerMenu(players: players, selection: playerChoice)
+                }
+            }
+
             if tracks.count > 1 {
                 HStack(spacing: 18) {
                     Text(seasons.isEmpty ? "Озвучка" : "Озвучка сериала")
@@ -299,6 +310,14 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+    /// Выбор плеера на фильм: «Авто» или имя из конфига.
+    private var playerChoice: Binding<String?> {
+        Binding(
+            get: { playback.player(for: movie) },
+            set: { playback.setPlayer($0, for: movie) }
+        )
     }
 
     // MARK: - Сезоны и серии
@@ -622,7 +641,13 @@ struct DetailView: View {
             status = "Готовлю поток…"
             do {
                 // Здесь только фильм: у сериала своя кнопка на экране серии.
-                stream = try await source.resolve(movie, track: selectedTrack, episode: nil)
+                stream = try await source.resolve(
+                    movie,
+                    track: selectedTrack,
+                    episode: nil,
+                    preferring: playback.player(for: movie),
+                    avoiding: nil
+                )
                 status = ""
             } catch {
                 // Имя ошибки (`playlistNotFound`) человеку ничего не говорит:

@@ -11,6 +11,8 @@ struct PlaybackChoice: Codable, Equatable {
     var audio: String?
     /// Имя субтитров; `nil` — выключены.
     var subtitles: String?
+    /// Плеер источника («cinemar», «datavex»); `nil` — авто, лучший вариант.
+    var player: String?
 }
 
 /// Документ выбора: ключ — `Movie.id` (адрес страницы).
@@ -72,6 +74,11 @@ final class PlaybackStore: ObservableObject {
         choices.choice(for: movie.id).subtitles
     }
 
+    /// Выбранный плеер источника; `nil` — авто, лучший вариант.
+    func player(for movie: Movie) -> String? {
+        choices.choice(for: movie.id).player
+    }
+
     // MARK: - Запись
 
     func setAudio(_ name: String?, for movie: Movie) {
@@ -80,6 +87,10 @@ final class PlaybackStore: ObservableObject {
 
     func setSubtitles(_ name: String?, for movie: Movie) {
         update(movie.id) { $0.subtitles = name }
+    }
+
+    func setPlayer(_ name: String?, for movie: Movie) {
+        update(movie.id) { $0.player = name }
     }
 
     func removeAll() {

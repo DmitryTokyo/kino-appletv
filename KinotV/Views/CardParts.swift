@@ -129,3 +129,50 @@ struct TrackMenu: View {
         .accessibilityLabel(accessibilityLabel)
     }
 }
+
+/// Меню плеера источника: «Авто» и имена из конфига.
+///
+/// Один и тот же фильм отдают разные плееры с разным качеством и разной
+/// живучестью: у cinemar 1080, у datavex 720. Выбор хранится на фильм, как
+/// озвучка, и переживает перезапуск.
+struct PlayerMenu: View {
+    let players: [String]
+    @Binding var selection: String?
+
+    var body: some View {
+        Menu {
+            Button {
+                selection = nil
+            } label: {
+                if selection == nil {
+                    Label("Авто", systemImage: "checkmark")
+                } else {
+                    Text("Авто")
+                }
+            }
+
+            ForEach(players, id: \.self) { name in
+                Button {
+                    selection = name
+                } label: {
+                    if name == selection {
+                        Label(name, systemImage: "checkmark")
+                    } else {
+                        Text(name)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 12) {
+                Text(selection ?? "Авто")
+                    .font(Theme.Text.menuItem)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(Theme.Text.caption.weight(.semibold))
+                    .foregroundStyle(Theme.Palette.icon)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Плеер")
+    }
+}

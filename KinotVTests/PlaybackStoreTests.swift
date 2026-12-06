@@ -34,8 +34,20 @@ struct PlaybackStoreTests {
         #expect(reloaded.subtitles(for: movie()) == "Рус. полные - 1")
     }
 
-    @Test("Выбор одного фильма не протекает в другой")
-    func perMovie() {
+    @Test("Плеер хранится рядом с озвучкой и сбрасывается в «Авто»")
+    func playerChoice() {
+        let (defaults, name) = defaults()
+        defer { defaults.removePersistentDomain(forName: name) }
+
+        let store = PlaybackStore(defaults: defaults, mirrorURL: nil)
+        store.setPlayer("datavex", for: movie())
+        #expect(PlaybackStore(defaults: defaults, mirrorURL: nil).player(for: movie()) == "datavex")
+
+        store.setPlayer(nil, for: movie())
+        #expect(PlaybackStore(defaults: defaults, mirrorURL: nil).player(for: movie()) == nil)
+    }
+
+    @Test("Выбор одного фильма не протекает в другой")    func perMovie() {
         let (defaults, name) = defaults()
         defer { defaults.removePersistentDomain(forName: name) }
 
