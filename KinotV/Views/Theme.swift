@@ -57,8 +57,10 @@ enum Theme {
         static let cardTitle = Font.system(size: 26, weight: .semibold)
         /// Абзац описания и мета-строка.
         static let body = Font.system(size: 25)
-        /// Пункт меню и заголовок плашки.
-        static let menuItem = Font.system(size: 24)
+        /// Пункт меню и заголовок плашки. Размер отдельным числом: по нему
+        /// `MenuPlate` считает ширину плашки.
+        static let menuItemPointSize: CGFloat = 24
+        static let menuItem = Font.system(size: menuItemPointSize)
         /// Заголовок группы, подпись, имя шага диагностики.
         static let heading = Font.system(size: 22, weight: .semibold)
         /// Подпись, статус, жанры.

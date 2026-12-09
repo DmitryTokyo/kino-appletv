@@ -100,42 +100,14 @@ struct EpisodeView: View {
 
                         if episode.tracks.count > 1 || !episode.subtitles.isEmpty
                             || (source?.playerNames.count ?? 0) > 1 {
-                            VStack(alignment: .leading, spacing: 14) {
-                                if let players = source?.playerNames, players.count > 1 {
-                                    HStack(spacing: 18) {
-                                        Text("Плеер")
-                                            .font(Theme.Text.label)
-                                            .foregroundStyle(Theme.Palette.textTertiary)
-
-                                        PlayerMenu(players: players, selection: playerChoice)
-                                    }
-                                }
-
-                                if episode.tracks.count > 1 {
-                                    HStack(spacing: 18) {
-                                        Text("Озвучка")
-                                            .font(Theme.Text.label)
-                                            .foregroundStyle(Theme.Palette.textTertiary)
-
-                                        TrackMenu(tracks: episode.tracks, selection: $track)
-                                    }
-                                }
-
-                                if !episode.subtitles.isEmpty {
-                                    HStack(spacing: 18) {
-                                        Text("Субтитры")
-                                            .font(Theme.Text.label)
-                                            .foregroundStyle(Theme.Palette.textTertiary)
-
-                                        TrackMenu(
-                                            tracks: episode.subtitles,
-                                            selection: $subtitle,
-                                            emptyTitle: "Выключены",
-                                            accessibilityLabel: "Субтитры"
-                                        )
-                                    }
-                                }
-                            }
+                            ChoiceMenus(
+                                players: source?.playerNames ?? [],
+                                player: playerChoice,
+                                tracks: episode.tracks,
+                                track: $track,
+                                subtitles: episode.subtitles,
+                                subtitle: $subtitle
+                            )
                             .frame(maxWidth: 980, alignment: .leading)
                             .padding(.top, 26)
                         }
