@@ -133,7 +133,8 @@ struct DetailView: View {
                                 .padding(.top, 24)
                         }
 
-                        if tracks.count > 1 || !subtitles.isEmpty {
+                        if tracks.count > 1 || !subtitles.isEmpty
+                            || (source?.playerNames.count ?? 0) > 1 {
                             trackChoices
                                 .frame(maxWidth: 980, alignment: .leading)
                                 .padding(.top, 26)
@@ -274,42 +275,15 @@ struct DetailView: View {
     /// номер — у каждой серии свой набор, и совпавшее имя подхватится там,
     /// где оно есть.
     private var trackChoices: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if let players = source?.playerNames, players.count > 1 {
-                HStack(spacing: 18) {
-                    Text("Плеер")
-                        .font(Theme.Text.label)
-                        .foregroundStyle(Theme.Palette.textTertiary)
-
-                    PlayerMenu(players: players, selection: playerChoice)
-                }
-            }
-
-            if tracks.count > 1 {
-                HStack(spacing: 18) {
-                    Text(seasons.isEmpty ? "Озвучка" : "Озвучка сериала")
-                        .font(Theme.Text.label)
-                        .foregroundStyle(Theme.Palette.textTertiary)
-
-                    TrackMenu(tracks: tracks, selection: $selectedTrack)
-                }
-            }
-
-            if !subtitles.isEmpty {
-                HStack(spacing: 18) {
-                    Text("Субтитры")
-                        .font(Theme.Text.label)
-                        .foregroundStyle(Theme.Palette.textTertiary)
-
-                    TrackMenu(
-                        tracks: subtitles,
-                        selection: $selectedSubtitle,
-                        emptyTitle: "Выключены",
-                        accessibilityLabel: "Субтитры"
-                    )
-                }
-            }
-        }
+        ChoiceMenus(
+            players: source?.playerNames ?? [],
+            player: playerChoice,
+            tracks: tracks,
+            track: $selectedTrack,
+            audioLabel: seasons.isEmpty ? "Озвучка" : "Озвучка сериала",
+            subtitles: subtitles,
+            subtitle: $selectedSubtitle
+        )
     }
 
     /// Выбор плеера на фильм: «Авто» или имя из конфига.

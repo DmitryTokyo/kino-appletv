@@ -86,6 +86,9 @@ struct TrackMenu: View {
     /// Пункт «ничего не выбрано». nil — меню без него (озвучка всегда какая-то).
     var emptyTitle: String? = nil
     var accessibilityLabel: String = "Озвучка"
+    /// Ширина плашки. Её задаёт ряд (`ChoiceMenus`): у всех меню карточки она
+    /// одна, иначе плашки встают лесенкой.
+    var width: CGFloat? = nil
 
     var body: some View {
         Menu {
@@ -114,12 +117,15 @@ struct TrackMenu: View {
             }
         } label: {
             // Без `frame(maxWidth:)`: иначе плашка растягивается на всю ширину
-            // и висит пустотой после короткого названия.
+            // и висит пустотой после короткого названия. Точная ширина — можно.
             HStack(spacing: 12) {
                 Text(selection?.title ?? emptyTitle ?? "Выбрать")
                     .font(Theme.Text.menuItem)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    // Ширину задаёт ряд: у всех меню карточки она одна, иначе
+                    // плашки встают лесенкой, а шевроны — по разным краям.
+                    .frame(width: width, alignment: .leading)
                 Image(systemName: "chevron.down")
                     .font(Theme.Text.caption.weight(.semibold))
                     .foregroundStyle(Theme.Palette.icon)
@@ -138,6 +144,8 @@ struct TrackMenu: View {
 struct PlayerMenu: View {
     let players: [String]
     @Binding var selection: String?
+    /// Ширина плашки: общая на все меню карточки, см. `ChoiceMenus`.
+    var width: CGFloat? = nil
 
     var body: some View {
         Menu {
@@ -167,6 +175,8 @@ struct PlayerMenu: View {
                 Text(selection ?? "Авто")
                     .font(Theme.Text.menuItem)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(width: width, alignment: .leading)
                 Image(systemName: "chevron.down")
                     .font(Theme.Text.caption.weight(.semibold))
                     .foregroundStyle(Theme.Palette.icon)
@@ -174,5 +184,81 @@ struct PlayerMenu: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Плеер")
+    }
+}
+
+/// Ряды выбора на карточке: плеер, озвучка, субтитры.
+///
+/// Все плашки одной ширины — по самому длинному названию среди рядов. Иначе
+/// стопка выглядит лесенкой: ширина каждой плашки шла по её текущему
+/// названию, а подписи разной длины сдвигали левый край. Сетка выравнивает
+/// подписи, `MenuPlate` считает ширину.
+struct ChoiceMenus: View {
+    var players: [String] = []
+    @Binding var player: String?
+    var tracks: [Track] = []
+    @Binding var track: Track?
+    /// Подпись ряда озвучки: у фильма «Озвучка», у сериала «Озвучка сериала».
+    var audioLabel: String = "Озвучка"
+    var subtitles: [Track] = []
+    @Binding var subtitle: Track?
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 14) {
+            if players.count > 1 {
+                GridRow {
+                    caption("Плеер")
+                    PlayerMenu(players: players, selection: $player, width: plateWidth)
+                }
+            }
+
+            if tracks.count > 1 {
+                GridRow {
+                    caption(audioLabel)
+                    TrackMenu(tracks: tracks, selection: $track, width: plateWidth)
+                }
+            }
+
+            if !subtitles.isEmpty {
+                GridRow {
+                    caption("Субтитры")
+                    TrackMenu(
+                        tracks: subtitles,
+                        selection: $subtitle,
+                        emptyTitle: "Выключены",
+                        accessibilityLabel: "Субтитры",
+                        width: plateWidth
+                    )
+                }
+            }
+        }
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(Theme.Text.label)
+            .foregroundStyle(Theme.Palette.textTertiary)
+    }
+
+    private var plateWidth: CGFloat {
+        MenuPlate.width(of: ["Авто"] + players + tracks.map(\.title) + subtitles.map(\.title) + ["Выключены"])
+    }
+}
+
+/// Ширина названия в плашке меню: по самой длинной строке карточки.
+///
+/// Метрики строки берём у `UIFont` с тем же системным шрифтом 24, что и
+/// `Theme.Text.menuItem`: SwiftUI не отдаёт ширину `Text` без раскладки, а
+/// раскладка через предпочтения давала бы второй проход и мигание плашек.
+enum MenuPlate {
+    /// Запас на округление: плашка уже текста показала бы многоточие.
+    private static let slack: CGFloat = 2
+
+    static func width(of titles: [String]) -> CGFloat {
+        let font = UIFont.systemFont(ofSize: Theme.Text.menuItemPointSize)
+        let widest = titles
+            .map { ($0 as NSString).size(withAttributes: [.font: font]).width }
+            .max() ?? 0
+        return ceil(widest) + slack
     }
 }
