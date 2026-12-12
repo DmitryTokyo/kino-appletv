@@ -31,10 +31,22 @@ final class KinogoSource: VideoSource {
     }
 
     func search(_ query: String) async throws -> [Movie] {
+        try await listing { try await extractor.search(query, baseURL: $0) }
+    }
+
+    /// Новинки: та же логика зеркал, что у поиска, — мёртвый домен
+    /// пропускаем, ответивший запоминаем.
+    func novelties(page: Int) async throws -> [Movie] {
+        try await listing { try await extractor.novelties(page: page, baseURL: $0) }
+    }
+
+    /// Первое зеркало, ответившее непустой выдачей. Все ответили пусто —
+    /// это «ничего не нашлось» или конец страниц, а не сбой.
+    private func listing(_ load: (URL) async throws -> [Movie]) async throws -> [Movie] {
         var lastError: Error?
         for base in pool.urls {
             do {
-                let found = try await extractor.search(query, baseURL: base)
+                let found = try await load(base)
                 guard !found.isEmpty else { continue }
                 pool.remember(base)
                 return found
@@ -42,7 +54,6 @@ final class KinogoSource: VideoSource {
                 lastError = error
             }
         }
-        // Все зеркала ответили пусто — это «ничего не нашлось», а не сбой.
         if let lastError, pool.urls.count == 1 { throw lastError }
         return []
     }

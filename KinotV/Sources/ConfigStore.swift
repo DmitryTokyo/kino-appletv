@@ -16,7 +16,7 @@ final class ConfigStore: ObservableObject {
     private init() {
         if let data = UserDefaults.standard.data(forKey: ConfigKeys.override),
            let saved = try? JSONDecoder().decode(SourcesConfig.self, from: data) {
-            config = saved
+            config = saved.fillingMissingListings(from: Self.bundleConfig())
             loadError = nil
         } else if let bundled = Self.bundleConfig() {
             config = bundled

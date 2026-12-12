@@ -24,18 +24,29 @@ struct KinogoExtractor {
     /// Сеть. В тестах подменяется заглушкой с записанными ответами.
     var client: any HTTPClient = HTTP()
 
-    // MARK: - Шаг 1. Поиск
+    // MARK: - Шаг 1. Поиск и новинки
 
     func search(_ query: String, baseURL: URL) async throws -> [Movie] {
         guard let url = config.searchURL(base: baseURL, query: query) else {
             throw KinogoError.malformedURL
         }
         let html = try await client.string(url)
-        return Self.parseSearch(html, base: baseURL, name: config.name)
+        return Self.parseListing(html, base: baseURL, name: config.name)
     }
 
-    /// Результат поиска — блоки `<div id="…" class="shortstory">`.
-    static func parseSearch(_ html: String, base: URL, name: String = "Kinogo") -> [Movie] {
+    /// Страница новинок: та же разметка карточки, что в выдаче поиска, —
+    /// поэтому разбор общий, различаются только адрес и номер страницы.
+    func novelties(page: Int, baseURL: URL) async throws -> [Movie] {
+        guard let url = config.noveltiesURL(base: baseURL, page: page) else {
+            throw KinogoError.listingNotConfigured
+        }
+        let html = try await client.string(url)
+        return Self.parseListing(html, base: baseURL, name: config.name)
+    }
+
+    /// Карточки выдачи: блоки `<div id="…" class="shortstory">`. Так выглядят
+    /// и результаты поиска, и страницы категорий (новинки).
+    static func parseListing(_ html: String, base: URL, name: String = "Kinogo") -> [Movie] {
         let blocks = html.components(separatedBy: KinogoRecipe.searchBlock)
         var seen = Set<String>()
         var movies: [Movie] = []
@@ -908,6 +919,8 @@ enum KinogoError: Error {
     case episodeNotFound
     case apiFailed(Int)
     case infoNotFound
+    /// В конфиге нет адреса новинок — раздел не может сходить на сайт.
+    case listingNotConfigured
 }
 
 extension KinogoError {
@@ -922,6 +935,8 @@ extension KinogoError {
             return "Фильм сейчас недоступен: сайт не отдаёт поток. Попробуй позже."
         case .malformedURL, .playlistDecodeFailed, .apiFailed, .infoNotFound:
             return "Сайт ответил не так, как мы ждём. Попробуй ещё раз."
+        case .listingNotConfigured:
+            return "В настройках источника нет адреса новинок."
         }
     }
 }

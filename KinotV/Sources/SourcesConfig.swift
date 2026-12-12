@@ -21,29 +21,60 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     var search: String?
     /// Путь API плеера, который отдаёт мастер-плейлист.
     var playlistAPI: String?
+    /// Первая страница новинок: `/v1new/`. Пусто — источник их не отдаёт.
+    /// Поля появились позже конфигов, сохранённых в «Настройках», поэтому они
+    /// необязательные: недостающие значения `ConfigStore` берёт из бандла.
+    var novelties: String?
+    /// Страница новинок дальше первой: `/v1new/page/{page}/`.
+    var noveltiesPage: String?
 
     var baseURL: URL? { baseURLs.first.flatMap(URL.init(string:)) }
 
     /// Шаблон поиска → URL. Запрос попадает в query и кодируется `URLComponents`,
     /// поэтому кириллица и пробелы не ломают адрес.
     func searchURL(base: URL, query: String) -> URL? {
-        guard let search, var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
+        guard let search else { return nil }
+        return url(base: base, template: search, values: ["query": query])
+    }
+
+    /// Страница новинок: первая — `novelties`, дальше — `noveltiesPage`.
+    /// Пусто — шаблон не настроен.
+    func noveltiesURL(base: URL, page: Int) -> URL? {
+        let template = page <= 1 ? novelties : noveltiesPage
+        guard let template else { return nil }
+        return url(base: base, template: template, values: ["page": String(page)])
+    }
+
+    /// Шаблон пути с подстановками `{имя}` → URL. Подстановки есть и в пути
+    /// (`/v1new/page/{page}/`), и в query (`story={query}`); кириллица и
+    /// пробелы кодируются `URLComponents`.
+    func url(base: URL, template: String, values: [String: String]) -> URL? {
+        guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             return nil
         }
-        let parts = search.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
-        let path = parts.first.map(String.init) ?? ""
+        let parts = template.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = expand(parts.first.map(String.init) ?? "", values)
         components.path = path.isEmpty ? "/" : path
         if parts.count > 1 {
-            components.queryItems = parts[1].split(separator: "&").map { pair in
+            let query = String(parts[1])
+            components.queryItems = query.split(separator: "&").map { pair in
                 let keyValue = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 let value = keyValue.count > 1 ? String(keyValue[1]) : ""
                 return URLQueryItem(
-                    name: String(keyValue[0]),
-                    value: value.replacingOccurrences(of: "{query}", with: query)
+                    name: expand(String(keyValue[0]), values),
+                    value: expand(value, values)
                 )
             }
         }
         return components.url
+    }
+
+    /// `{page}` → «2»: неизвестные подстановки остаются как есть — тогда URL
+    /// собирается с ними и сразу видно, что в шаблоне опечатка.
+    private func expand(_ text: String, _ values: [String: String]) -> String {
+        values.reduce(text) { result, pair in
+            result.replacingOccurrences(of: "{\(pair.key)}", with: pair.value)
+        }
     }
 
     /// `appendingPathComponent` сам добавит слэш, ведущий здесь лишний.
@@ -76,6 +107,26 @@ struct SourcesConfig: Codable, Hashable {
     /// Первый включённый источник нужного вида — с него начинается диагностика.
     func first(kind: String) -> SourceConfig? {
         sources.first { $0.enabled && $0.kind == kind }
+    }
+
+    /// Новые необязательные поля (адреса новинок) появились позже сохранённых
+    /// в «Настройках» конфигов. Без них источник молча теряет разделы, поэтому
+    /// недостающее берём из конфига бандла по `id`; правки человека не трогаем.
+    func fillingMissingListings(from bundle: SourcesConfig?) -> SourcesConfig {
+        guard let bundle else { return self }
+        var merged = self
+        for index in merged.sources.indices {
+            guard let base = bundle.sources.first(where: { $0.id == merged.sources[index].id }) else {
+                continue
+            }
+            if merged.sources[index].novelties == nil {
+                merged.sources[index].novelties = base.novelties
+            }
+            if merged.sources[index].noveltiesPage == nil {
+                merged.sources[index].noveltiesPage = base.noveltiesPage
+            }
+        }
+        return merged
     }
 }
 
