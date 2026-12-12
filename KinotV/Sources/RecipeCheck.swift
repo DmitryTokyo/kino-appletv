@@ -45,6 +45,8 @@ struct RecipeCheck {
         ("playlist.decode", "Плейлист: декод"),
         ("api.load", "API: мастер-плейлист"),
         ("stream.master", "Поток: варианты"),
+        ("novelties.http", "Новинки: HTTP"),
+        ("novelties.parse", "Новинки: разметка"),
     ]
 
     func run(query: String) async -> RecipeReport {
@@ -71,7 +73,7 @@ struct RecipeCheck {
 
         // 1. Поиск: разметка
         started = Date()
-        let movies = KinogoExtractor.parseSearch(searchHTML, base: baseURL, name: config.name)
+        let movies = KinogoExtractor.parseListing(searchHTML, base: baseURL, name: config.name)
         guard let movie = movies.first else {
             return builder.failed(1, "0 карточек: сменился класс блока или ссылка", started)
         }
@@ -190,6 +192,32 @@ struct RecipeCheck {
         } catch {
             return builder.failed(9, "мастер не читается: \(error)", started)
         }
+
+        // 10. Новинки: HTTP — страница категории живёт отдельно от поиска и
+        // страницы фильма, поэтому проверяется своим шагом.
+        started = Date()
+        guard let noveltiesURL = config.noveltiesURL(base: baseURL, page: 1) else {
+            return builder.failed(10, "в конфиге нет шаблона novelties", started)
+        }
+        let noveltiesHTML: String
+        do {
+            let (data, response) = try await http.data(noveltiesURL)
+            guard (200..<300).contains(response.statusCode) else {
+                return builder.failed(10, "HTTP \(response.statusCode)", started)
+            }
+            noveltiesHTML = String(data: data, encoding: .utf8) ?? ""
+            builder.ok(10, "HTTP \(response.statusCode), \(data.count) байт", started)
+        } catch {
+            return builder.failed(10, "запрос не прошёл: \(error)", started)
+        }
+
+        // 11. Новинки: разметка
+        started = Date()
+        let novelties = KinogoExtractor.parseListing(noveltiesHTML, base: baseURL, name: config.name)
+        guard let novelty = novelties.first else {
+            return builder.failed(11, "0 карточек: сменился класс блока или путь категории", started)
+        }
+        builder.ok(11, "\(novelties.count) карточек, первая: \(novelty.title)", started)
 
         return builder.report
     }

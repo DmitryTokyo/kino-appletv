@@ -1,19 +1,29 @@
 import SwiftUI
 
-/// Главная — постоянный сайдбар и ряды (#35).
+/// Главная — постоянный сайдбар и ряды (#35, #9).
 ///
-/// «Продолжить просмотр» наполняется из `WatchedStore`; остальные три ряда —
-/// заглушки. Карточка продолжения открывает страницу фильма, поиск в правом
-/// верхнем углу тоже живой и открывается поверх главной.
+/// «Продолжить просмотр» наполняется из `WatchedStore`, «Новинки кино» — из
+/// источника (`NoveltiesFeed`); «Хочу посмотреть» и «Обновления сериалов» —
+/// пока заглушки. Раздел «Новинки» открывается из сайдбара и по «Все ›» у ряда.
 struct HomeView: View {
-    /// Фильм, открытый с карточки продолжения.
+    /// Фильм, открытый с карточки продолжения или постера новинок.
     @State private var details: Movie?
+
+    /// Открытый раздел. Разделы переключаются состоянием, а не push: сайдбар
+    /// остаётся на месте, карточка фильма открывается поверх него (#9).
+    @State private var section: HomeSection = .home
 
     /// Фокус, который стрелки переводят руками: вправо из сайдбара — на первую
     /// карточку, вверх с неё — на поиск. Остальное решает движок фокуса.
     @FocusState private var focus: HomeFocus?
 
     @ObservedObject private var watched = WatchedStore.shared
+
+    /// Лента новинок одна на ряд и раздел: первый запрос уходит при открытии
+    /// главной и кормит оба входа.
+    @StateObject private var novelties = NoveltiesFeed {
+        SourceRegistry.make(ConfigStore.shared)
+    }
 
     /// Есть ли «Продолжить просмотр»: если ряд пуст, верхним становится
     /// «Хочу посмотреть», и вход из сайдбара ведёт уже на его карточку.
@@ -22,15 +32,15 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             HStack(spacing: 0) {
-                Sidebar(focus: $focus)
+                Sidebar(current: section, focus: $focus) { section = $0 }
 
-                VStack(alignment: .leading, spacing: 0) {
-                    topBar
-                    rows
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                content
             }
             .background(Theme.Palette.background.ignoresSafeArea())
+            // Menu в разделе возвращает на главную; на самой главной обработчика
+            // нет, и Menu по-прежнему закрывает апку.
+            .modifier(ExitToHome(enabled: section != .home) { section = .home })
+            .task { novelties.loadFirstIfNeeded() }
             .navigationDestination(item: $details) { movie in
                 DetailView(
                     movie: movie,
@@ -39,6 +49,20 @@ struct HomeView: View {
                 )
             }
         }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            topBar
+
+            switch section {
+            case .home:
+                rows
+            case .novelties:
+                NoveltiesPage(feed: novelties, focus: $focus) { details = $0 }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// Верхняя строка контента: единственный живой элемент — поиск.
@@ -58,10 +82,12 @@ struct HomeView: View {
             .controlSize(.large)
             .accessibilityLabel("Поиск")
             .focused($focus, equals: .search)
-            // Вниз с поиска — обратно на первую карточку, а не на «Все»
-            // первого ряда: туда фокус попадёт по пути «вверх — вниз».
+            // Вниз с поиска — на первую карточку открытого раздела, а не на
+            // «Все» первого ряда: туда фокус попадёт по пути «вверх — вниз».
             .onMoveCommand { direction in
-                if direction == .down { focus = .firstCard }
+                if direction == .down {
+                    focus = section == .novelties ? .noveltiesFirst : .firstCard
+                }
             }
         }
         .padding(.horizontal, Theme.Metrics.contentPadding)
@@ -69,23 +95,27 @@ struct HomeView: View {
     }
 
     /// Ряды главной. «Продолжить просмотр» — из списка просмотренного,
-    /// остальные три пока заглушки: «Хочу посмотреть» постерами 2:3.
+    /// «Новинки кино» — из источника, два ряда пока заглушки.
     private var rows: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Metrics.rowSpacing) {
                 ContinueRow(focus: $focus) { details = $0 }
                 SkeletonRow(
-                    title: "Хочу посмотреть", poster: true, count: 5,
+                    title: "Хочу посмотреть", poster: true, count: 4,
                     isTopRow: !hasContinue, focus: $focus
                 )
                 SkeletonRow(
-                    title: "Обновления сериалов", poster: true, count: 5,
+                    title: "Обновления сериалов", poster: true, count: 4,
                     isTopRow: false, focus: $focus
                 )
-                SkeletonRow(
-                    title: "Новинки кино", poster: true, count: 5,
-                    isTopRow: false, focus: $focus
-                )
+
+                if !novelties.movies.isEmpty {
+                    NoveltyRow(
+                        movies: Array(novelties.movies.prefix(4)),
+                        onOpen: { details = $0 },
+                        onAll: { section = .novelties }
+                    )
+                }
             }
             .padding(.horizontal, Theme.Metrics.contentPadding)
             .padding(.top, 24)
@@ -94,16 +124,41 @@ struct HomeView: View {
     }
 }
 
+/// Раздел главной. Пункты сайдбара, которым раздела ещё нет, остаются
+/// мёртвыми кнопками — как в каркасе #35.
+private enum HomeSection: Hashable {
+    case home
+    case novelties
+}
+
+/// Menu в разделе главной: возврат на «Главную» вместо выхода из апки.
+/// Обработчик висит только у открытого раздела — на главной Menu штатный.
+private struct ExitToHome: ViewModifier {
+    let enabled: Bool
+    let action: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onExitCommand(perform: action)
+        } else {
+            content
+        }
+    }
+}
+
 /// Постоянный сайдбар: логотип, разделы и «Моя коллекция» (#9).
 ///
-/// Пункты — кнопки с пустым действием, а не подписи: фокус обязан ходить по
-/// меню стрелками уже в каркасе, а какая кнопка сработает — решат задачи
-/// разделов. Подсвечена всегда «Главная»: разделы не переключаются.
+/// Пункты — кнопки: фокус обязан ходить по меню стрелками. Открываются только
+/// «Главная» и «Новинки», остальные ждут своих задач; подсвечен текущий раздел.
 ///
 /// Свайп вправо любого пункта ведёт в контент, а не на поиск: поиск стоит на
 /// одной высоте с меню, и геометрически движок выбирает его (issue #52).
 private struct Sidebar: View {
+    let current: HomeSection
     var focus: FocusState<HomeFocus?>.Binding
+    let onSelect: (HomeSection) -> Void
+
     /// Две группы: разделы каталога и «Моя коллекция».
     private let sections = [
         ["Главная", "Фильмы", "Сериалы", "Подборки", "Топ", "Новинки"],
@@ -118,11 +173,22 @@ private struct Sidebar: View {
                 .padding(.horizontal, 18)
                 .padding(.bottom, 26)
 
-            ForEach(Array(sections.enumerated()), id: \.offset) { section in
-                if section.offset > 0 { divider }
+            ForEach(Array(sections.enumerated()), id: \.offset) { group in
+                if group.offset > 0 { divider }
 
-                ForEach(section.element, id: \.self) { title in
-                    SidebarItem(title: title, isCurrent: title == "Главная", focus: focus)
+                ForEach(group.element, id: \.self) { title in
+                    let target = homeSection(for: title)
+                    SidebarItem(
+                        title: title,
+                        isCurrent: target == current,
+                        // Вправо из любого пункта — на первую карточку
+                        // открытого раздела, а не на несуществующий экран
+                        // пункта, у которого раздела ещё нет.
+                        focusTarget: current == .novelties ? .noveltiesFirst : .firstCard,
+                        focus: focus
+                    ) {
+                        if let target { onSelect(target) }
+                    }
                 }
             }
 
@@ -140,6 +206,15 @@ private struct Sidebar: View {
         .focusSection()
     }
 
+    /// Пункты, у которых уже есть экран. Остальные — мёртвые кнопки каркаса.
+    private func homeSection(for title: String) -> HomeSection? {
+        switch title {
+        case "Главная": .home
+        case "Новинки": .novelties
+        default: nil
+        }
+    }
+
     private var divider: some View {
         Rectangle()
             .fill(Theme.Palette.hairline)
@@ -149,18 +224,19 @@ private struct Sidebar: View {
     }
 }
 
-/// Пункт меню: мёртвая кнопка с фокусом и подсветкой текущего раздела.
+/// Пункт меню: фокус, подсветка текущего раздела и действие.
 private struct SidebarItem: View {
     let title: String
     let isCurrent: Bool
+    /// Куда ведёт стрелка вправо: первая карточка открытого раздела.
+    let focusTarget: HomeFocus
     var focus: FocusState<HomeFocus?>.Binding
+    let action: () -> Void
 
     @FocusState private var focused: Bool
 
     var body: some View {
-        Button {
-            // Каркас: нажатие ничего не открывает.
-        } label: {
+        Button(action: action) {
             Text(title)
                 .font(Theme.Text.menuItem)
                 .lineLimit(1)
@@ -180,7 +256,7 @@ private struct SidebarItem: View {
         .focusEffectDisabled()
         .focused($focused)
         .onMoveCommand { direction in
-            if direction == .right { focus.wrappedValue = .firstCard }
+            if direction == .right { focus.wrappedValue = focusTarget }
         }
     }
 
@@ -209,7 +285,7 @@ private struct SkeletonRow: View {
 
                 Spacer(minLength: 0)
 
-                AllLink()
+                AllLink(action: {})
             }
 
             HStack(spacing: Theme.Metrics.cardSpacing) {
@@ -225,32 +301,6 @@ private struct SkeletonRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
-    }
-}
-
-/// «Все ›» у заголовка ряда. В каркасе ничего не открывает.
-private struct AllLink: View {
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        Button {
-            // Каркас: «Все» пока некуда вести.
-        } label: {
-            HStack(spacing: 8) {
-                Text("Все")
-                Image(systemName: "chevron.right")
-                    .font(Theme.Text.caption.weight(.semibold))
-            }
-            .font(Theme.Text.label)
-            .foregroundStyle(focused ? Theme.Palette.textPrimary : Theme.Palette.textSecondary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(focused ? Theme.Palette.surfaceFocused : .clear, in: Capsule())
-        }
-        .buttonStyle(.plain)
-        .hoverEffectDisabled()
-        .focusEffectDisabled()
-        .focused($focused)
     }
 }
 
