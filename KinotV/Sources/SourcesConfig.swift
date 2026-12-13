@@ -35,6 +35,10 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     var serials: String?
     /// Страница сериалов дальше первой: `/serialy/page/{page}/`.
     var serialsPage: String?
+    /// Список подборок: `/podborki.html`. Пусто — источник их не отдаёт.
+    /// Дальше первой страницы конфиг не нужен: адрес каждой подборки приходит
+    /// ссылкой с плашки, а страницы подборки листаются тем же путём.
+    var collections: String?
 
     var baseURL: URL? { baseURLs.first.flatMap(URL.init(string:)) }
 
@@ -102,6 +106,13 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     /// Страница сериалов: первая — `serials`, дальше — `serialsPage`.
     func serialsURL(base: URL, page: Int) -> URL? {
         serialsSection?.url(base: base, page: page)
+    }
+
+    /// Список подборок: путь из конфига. Адрес каждой подборки приходит
+    /// ссылкой с плашки, поэтому шаблон здесь один.
+    func collectionsURL(base: URL) -> URL? {
+        guard let collections, !collections.isEmpty else { return nil }
+        return url(base: base, template: collections, values: [:])
     }
 
     /// Шаблон пути с подстановками `{имя}` → URL. Подстановки есть и в пути
@@ -195,6 +206,9 @@ struct SourcesConfig: Codable, Hashable {
             }
             if merged.sources[index].serialsPage == nil {
                 merged.sources[index].serialsPage = base.serialsPage
+            }
+            if merged.sources[index].collections == nil {
+                merged.sources[index].collections = base.collections
             }
         }
         return merged

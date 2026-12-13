@@ -29,8 +29,15 @@ final class ConfigStore: ObservableObject {
 
     /// Бандл всегда содержит пример без адресов (шаблон разметки и пустые
     /// `baseURLs`). `sources.json` появляется, если его собрал `setup.sh`.
+    ///
+    /// Поля, которых в `sources.json` ещё нет, берём из примера: `setup.sh` не
+    /// дописывает новые ключи в уже созданный конфиг, и без этого раздел,
+    /// добавленный в апке, молча остался бы без пути.
     private static func bundleConfig() -> SourcesConfig? {
-        SourcesConfig.bundled() ?? SourcesConfig.bundled("sources.example")
+        guard let real = SourcesConfig.bundled() else {
+            return SourcesConfig.bundled("sources.example")
+        }
+        return real.fillingMissingListings(from: SourcesConfig.bundled("sources.example"))
     }
 
     func update(_ new: SourcesConfig) {

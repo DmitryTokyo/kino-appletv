@@ -4,8 +4,8 @@ import SwiftUI
 ///
 /// «Продолжить просмотр» наполняется из `WatchedStore`, «Новинки кино» — из
 /// источника (`ListingFeed`); «Хочу посмотреть» и «Обновления сериалов» —
-/// пока заглушки. Разделы «Новинки», «Фильмы» и «Сериалы» открываются из
-/// сайдбара; у новинок ещё и «Все ›» у ряда.
+/// пока заглушки. Разделы «Новинки», «Фильмы», «Сериалы» и «Подборки»
+/// открываются из сайдбара; у новинок ещё и «Все ›» у ряда.
 struct HomeView: View {
     /// Фильм, открытый с карточки продолжения или постера новинок.
     @State private var details: Movie?
@@ -13,6 +13,10 @@ struct HomeView: View {
     /// Открытый раздел. Разделы переключаются состоянием, а не push: сайдбар
     /// остаётся на месте, карточка фильма открывается поверх него (#9).
     @State private var section: HomeSection = .home
+
+    /// Подборка, открытая из сетки. Пока она есть, «Подборки» показывают её
+    /// ленту, Menu возвращает к сетке.
+    @State private var collection: CatalogCollection?
 
     /// Фокус, который стрелки переводят руками: вправо из сайдбара — на первую
     /// карточку, вверх с неё — на поиск. Остальное решает движок фокуса.
@@ -39,21 +43,55 @@ struct HomeView: View {
         SourceRegistry.make(ConfigStore.shared)
     }
 
+    /// Список подборок и лента открытой подборки. Лента одна на все подборки:
+    /// при выборе плашки она переезжает на новый раздел и грузит первую
+    /// страницу заново, как при смене фильтра.
+    @StateObject private var collectionList = CollectionsFeed {
+        SourceRegistry.make(ConfigStore.shared)
+    }
+
+    @StateObject private var collectionListing = ListingFeed {
+        SourceRegistry.make(ConfigStore.shared)
+    }
+
     /// Есть ли «Продолжить просмотр»: если ряд пуст, верхним становится
     /// «Хочу посмотреть», и вход из сайдбара ведёт уже на его карточку.
     private var hasContinue: Bool { !watched.list.inProgress.isEmpty }
 
+    /// Menu: из ленты подборки — к сетке подборок, из раздела — на главную.
+    private func exit() {
+        guard section == .collections, collection != nil else {
+            section = .home
+            return
+        }
+        collection = nil
+        focus = .sectionFirst
+    }
+
+    /// Открыть ленту подборки: новый раздел для ленты и фокус на первый постер.
+    private func open(_ item: CatalogCollection) {
+        collection = item
+        collectionListing.open(item.section)
+        focus = .sectionFirst
+    }
+
     var body: some View {
         NavigationStack {
             HStack(spacing: 0) {
-                Sidebar(current: section, focus: $focus) { section = $0 }
+                Sidebar(current: section, focus: $focus) {
+                    section = $0
+                    // Вход в «Подборки» всегда с сетки: пункт меню — начало
+                    // раздела, а не возврат к прошлой подборке.
+                    collection = nil
+                }
 
                 content
             }
             .background(Theme.Palette.background.ignoresSafeArea())
-            // Menu в разделе возвращает на главную; на самой главной обработчика
-            // нет, и Menu по-прежнему закрывает апку.
-            .modifier(ExitToHome(enabled: section != .home) { section = .home })
+            // Menu в разделе возвращает на главную, из ленты подборки — к
+            // сетке подборок; на самой главной обработчика нет, и Menu
+            // по-прежнему закрывает апку.
+            .modifier(ExitToHome(enabled: section != .home, action: exit))
             .task { novelties.loadFirstIfNeeded() }
             .navigationDestination(item: $details) { movie in
                 DetailView(
@@ -78,6 +116,14 @@ struct HomeView: View {
                 ListingView(title: "Фильмы", feed: films, focus: $focus) { details = $0 }
             case .serials:
                 ListingView(title: "Сериалы", feed: serials, focus: $focus) { details = $0 }
+            case .collections:
+                if let collection {
+                    ListingView(title: collection.title, feed: collectionListing, focus: $focus) {
+                        details = $0
+                    }
+                } else {
+                    CollectionsView(feed: collectionList, focus: $focus, onOpen: open)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -156,6 +202,7 @@ private enum HomeSection: Hashable {
     case novelties
     case films
     case serials
+    case collections
 }
 
 /// Menu в разделе главной: возврат на «Главную» вместо выхода из апки.
@@ -177,8 +224,8 @@ private struct ExitToHome: ViewModifier {
 /// Постоянный сайдбар: логотип, разделы и «Моя коллекция» (#9).
 ///
 /// Пункты — кнопки: фокус обязан ходить по меню стрелками. Открываются только
-/// «Главная», «Фильмы», «Сериалы» и «Новинки», остальные ждут своих задач;
-/// подсвечен текущий раздел.
+/// «Главная», «Фильмы», «Сериалы», «Подборки» и «Новинки», остальные ждут
+/// своих задач; подсвечен текущий раздел.
 ///
 /// Свайп вправо любого пункта ведёт в контент, а не на поиск: поиск стоит на
 /// одной высоте с меню, и геометрически движок выбирает его (issue #52).
@@ -240,6 +287,7 @@ private struct Sidebar: View {
         case "Главная": .home
         case "Фильмы": .films
         case "Сериалы": .serials
+        case "Подборки": .collections
         case "Новинки": .novelties
         default: nil
         }

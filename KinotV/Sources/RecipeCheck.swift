@@ -37,8 +37,8 @@ struct RecipeCheck {
     private static let commonSteps = 10
 
     /// Порядок шагов: индекс используется и для «не дошло» после падения.
-    /// Хвост списка — по два шага на каждый раздел из конфига, поэтому
-    /// третий раздел не потребует правок проверки.
+    /// Хвост списка — по два шага на каждый раздел из конфига и ещё два на
+    /// подборки, поэтому новый раздел не требует правок проверки.
     private var order: [(id: String, name: String)] {
         var steps: [(id: String, name: String)] = [
             ("search.http", "Поиск: HTTP"),
@@ -55,6 +55,10 @@ struct RecipeCheck {
         for section in config.sections {
             steps.append(("\(section.id).http", "\(section.title): HTTP"))
             steps.append(("\(section.id).parse", "\(section.title): разметка"))
+        }
+        if config.collections != nil {
+            steps.append(("collections.http", "Подборки: HTTP"))
+            steps.append(("collections.parse", "Подборки: разметка"))
         }
         return steps
     }
@@ -236,6 +240,41 @@ struct RecipeCheck {
                 )
             }
             builder.ok(parseIndex, "\(movies.count) карточек, первая: \(first.title)", started)
+        }
+
+        // Подборки: свой список одним запросом. Лента подборки листается как
+        // раздел, поэтому её разметка проверяется шагами разделов, а здесь —
+        // только плашки: ссылка, название и обложка.
+        if config.collections != nil {
+            let httpIndex = Self.commonSteps + config.sections.count * 2
+            let parseIndex = httpIndex + 1
+
+            started = Date()
+            guard let collectionsURL = config.collectionsURL(base: baseURL) else {
+                return builder.failed(httpIndex, "путь подборок не собирается в URL", started)
+            }
+            let collectionsHTML: String
+            do {
+                let (data, response) = try await http.data(collectionsURL)
+                guard (200..<300).contains(response.statusCode) else {
+                    return builder.failed(httpIndex, "HTTP \(response.statusCode)", started)
+                }
+                collectionsHTML = String(data: data, encoding: .utf8) ?? ""
+                builder.ok(httpIndex, "HTTP \(response.statusCode), \(data.count) байт", started)
+            } catch {
+                return builder.failed(httpIndex, "запрос не прошёл: \(error)", started)
+            }
+
+            started = Date()
+            let collections = KinogoExtractor.parseCollections(collectionsHTML, base: baseURL)
+            guard let first = collections.first else {
+                return builder.failed(
+                    parseIndex,
+                    "0 подборок: сменился класс плашки или путь списка",
+                    started
+                )
+            }
+            builder.ok(parseIndex, "\(collections.count) подборок, первая: \(first.title)", started)
         }
 
         return builder.report

@@ -79,6 +79,25 @@ struct ListingPagerTests {
         #expect(pager.movies.map(\.id) == ["a"])
     }
 
+    @Test("Все карточки на экране — за следующей страницей не идём")
+    func stopsAtTotal() {
+        var pager = ListingPager()
+        #expect(pager.begin(total: 2) == 1)
+        pager.finish(page: 1, with: [movie("a"), movie("b")])
+
+        #expect(pager.begin(total: 2) == nil)
+        #expect(pager.hasMore == false)
+    }
+
+    @Test("Счётчика нет — номера страниц идут как раньше")
+    func withoutTotal() {
+        var pager = ListingPager()
+        _ = pager.begin(total: nil)
+        pager.finish(page: 1, with: [movie("a")])
+
+        #expect(pager.begin(total: nil) == 2)
+    }
+
     @Test("Ошибка оставляет ту же страницу следующей")
     func failureRetriesSamePage() {
         var pager = ListingPager()

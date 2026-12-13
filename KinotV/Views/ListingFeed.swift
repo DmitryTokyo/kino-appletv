@@ -25,6 +25,9 @@ final class ListingFeed: ObservableObject {
 
     private var pager = ListingPager()
     private var section: CatalogSection?
+    /// Раздел, которого нет в конфиге: подборка. Её адрес приходит с сайта,
+    /// поэтому лента не может найти её по `id` в списке разделов источника.
+    private var explicitSection: CatalogSection?
     /// Что отправим cookie. `nil` — обычная выдача без фильтров.
     private var filter: ListingFilter?
     /// Поколение загрузки: смена фильтра делает ответы прошлой ленты
@@ -49,6 +52,14 @@ final class ListingFeed: ObservableObject {
         loadNext()
     }
 
+    /// Показать ленту раздела, которого нет в конфиге: подборку. Первая
+    /// страница грузится сразу, фильтры начинаются с пустых — как у раздела.
+    func open(_ section: CatalogSection) {
+        explicitSection = section
+        started = true
+        reload(with: nil)
+    }
+
     /// Ничего не выбрано — значит, фильтра нет (пустой набор — не фильтр).
     var hasFilter: Bool {
         filter?.isEmpty == false
@@ -63,7 +74,7 @@ final class ListingFeed: ObservableObject {
     /// Следующая страница. Пока одна грузится, вторая не начинается:
     /// пагинатор не выдаст номер.
     func loadNext() {
-        guard !isLoading, let page = pager.begin() else { return }
+        guard !isLoading, let page = pager.begin(total: total) else { return }
         guard let section = resolveSection() else {
             pager.fail(page: page)
             error = "В настройках источника нет адреса раздела «\(sectionID)»."
@@ -140,6 +151,7 @@ final class ListingFeed: ObservableObject {
     }
 
     private func resolveSection() -> CatalogSection? {
+        if let explicitSection { return explicitSection }
         if let section { return section }
         for source in sources() {
             if let found = source.sections.first(where: { $0.id == sectionID }) {

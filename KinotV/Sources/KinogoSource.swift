@@ -41,6 +41,16 @@ final class KinogoSource: VideoSource {
     /// поэтому третий раздел появится в конфиге, без правок источника.
     var sections: [CatalogSection] { config.sections }
 
+    /// Подборки источника: плашки одной страницы. Пустой список — законный
+    /// ответ (на сайте их нет), поэтому зеркало с пустым списком пробуем
+    /// следующее, как у поиска.
+    func collections() async throws -> [CatalogCollection] {
+        try await onMirror(
+            { try await extractor.collections(baseURL: $0) },
+            empty: { $0.isEmpty }
+        ) ?? []
+    }
+
     func listing(
         _ section: CatalogSection,
         page: Int,
