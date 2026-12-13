@@ -37,11 +37,9 @@ final class KinogoSource: VideoSource {
         ) ?? []
     }
 
-    /// Разделы каталога из конфига. Пока он один — новинки; фильтры и лента
-    /// общие, поэтому второй раздел появится здесь же.
-    var sections: [CatalogSection] {
-        [config.noveltiesSection].compactMap { $0 }
-    }
+    /// Разделы каталога из конфига: новинки и фильмы. Фильтры и лента общие,
+    /// поэтому третий раздел появится в конфиге, без правок источника.
+    var sections: [CatalogSection] { config.sections }
 
     func listing(
         _ section: CatalogSection,

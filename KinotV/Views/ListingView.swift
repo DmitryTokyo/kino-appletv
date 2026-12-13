@@ -147,7 +147,7 @@ struct ListingView: View {
 
         // Первый постер — точка входа из сайдбара, остальные — обычный фокус.
         if index == 0 {
-            poster.focused(focus, equals: .noveltiesFirst)
+            poster.focused(focus, equals: .sectionFirst)
         } else {
             poster.focused($focusedID, equals: movie.id)
         }
@@ -189,13 +189,13 @@ struct ListingView: View {
     }
 
     private func isFocused(_ movie: Movie, index: Int) -> Bool {
-        index == 0 ? focus.wrappedValue == .noveltiesFirst : focusedID == movie.id
+        index == 0 ? focus.wrappedValue == .sectionFirst : focusedID == movie.id
     }
 
     /// Постер в фокусе: первый живёт на общем фокусе главной, остальные — на
     /// локальном.
     private var activeID: String? {
-        focus.wrappedValue == .noveltiesFirst ? feed.movies.first?.id : focusedID
+        focus.wrappedValue == .sectionFirst ? feed.movies.first?.id : focusedID
     }
 
     private func movie(for id: String) -> Movie? {

@@ -11,6 +11,8 @@
       "search": "/?do=search&subaction=search&story={query}",
       "novelties": "/v1new/",
       "noveltiesPage": "/v1new/page/{page}/",
+      "films": "/filmy/",
+      "filmsPage": "/filmy/page/{page}/",
       "playlistAPI": "/api/playlist/load"
     }
   ]

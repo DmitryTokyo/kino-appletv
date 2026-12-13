@@ -27,6 +27,10 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     var novelties: String?
     /// Страница новинок дальше первой: `/v1new/page/{page}/`.
     var noveltiesPage: String?
+    /// Первая страница фильмов: `/filmy/`. Пусто — источник их не отдаёт.
+    var films: String?
+    /// Страница фильмов дальше первой: `/filmy/page/{page}/`.
+    var filmsPage: String?
 
     var baseURL: URL? { baseURLs.first.flatMap(URL.init(string:)) }
 
@@ -44,11 +48,39 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     }
 
     /// Новинки как раздел общего вида: лента и фильтры не знают, что раздел
-    /// называется «новинки», — им нужны только пути. Второй раздел добавится
-    /// сюда же, когда для него появятся пути в конфиге.
+    /// называется «новинки», — им нужны только пути.
     var noveltiesSection: CatalogSection? {
         guard let novelties, let noveltiesPage else { return nil }
-        return CatalogSection(id: "novelties", firstPage: novelties, pageTemplate: noveltiesPage)
+        return CatalogSection(
+            id: "novelties",
+            title: "Новинки",
+            firstPage: novelties,
+            pageTemplate: noveltiesPage
+        )
+    }
+
+    /// Фильмы: весь каталог источника, те же лента и фильтры, что у новинок.
+    /// Свой путь и свой `pageID` фильтров (`cat__filmy`), поэтому это вторая
+    /// запись, а не параметр ленты.
+    var filmsSection: CatalogSection? {
+        guard let films, let filmsPage else { return nil }
+        return CatalogSection(
+            id: "films",
+            title: "Фильмы",
+            firstPage: films,
+            pageTemplate: filmsPage
+        )
+    }
+
+    /// Разделы каталога, у которых есть пути в конфиге: от них зависят меню,
+    /// лента и шаги диагностики.
+    var sections: [CatalogSection] {
+        [noveltiesSection, filmsSection].compactMap { $0 }
+    }
+
+    /// Страница фильмов: первая — `films`, дальше — `filmsPage`.
+    func filmsURL(base: URL, page: Int) -> URL? {
+        filmsSection?.url(base: base, page: page)
     }
 
     /// Шаблон пути с подстановками `{имя}` → URL. Подстановки есть и в пути
@@ -115,7 +147,7 @@ struct SourcesConfig: Codable, Hashable {
         sources.first { $0.enabled && $0.kind == kind }
     }
 
-    /// Новые необязательные поля (адреса новинок) появились позже сохранённых
+    /// Новые необязательные поля (адреса разделов) появились позже сохранённых
     /// в «Настройках» конфигов. Без них источник молча теряет разделы, поэтому
     /// недостающее берём из конфига бандла по `id`; правки человека не трогаем.
     func fillingMissingListings(from bundle: SourcesConfig?) -> SourcesConfig {
@@ -130,6 +162,12 @@ struct SourcesConfig: Codable, Hashable {
             }
             if merged.sources[index].noveltiesPage == nil {
                 merged.sources[index].noveltiesPage = base.noveltiesPage
+            }
+            if merged.sources[index].films == nil {
+                merged.sources[index].films = base.films
+            }
+            if merged.sources[index].filmsPage == nil {
+                merged.sources[index].filmsPage = base.filmsPage
             }
         }
         return merged

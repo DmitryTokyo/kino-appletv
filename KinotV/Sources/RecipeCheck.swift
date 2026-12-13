@@ -33,24 +33,34 @@ struct RecipeCheck {
     let config: SourceConfig
     let baseURL: URL
 
+    /// Шагов до разделов каталога: поиск, страница, карточка, плеер, мастер.
+    private static let commonSteps = 10
+
     /// Порядок шагов: индекс используется и для «не дошло» после падения.
-    private static let order: [(id: String, name: String)] = [
-        ("search.http", "Поиск: HTTP"),
-        ("search.parse", "Поиск: разметка"),
-        ("page.http", "Страница: HTTP"),
-        ("page.iframe", "Страница: плеер"),
-        ("info.parse", "Карточка: описание"),
-        ("embed.http", "Плеер: HTTP"),
-        ("embed.blob", "Плеер: плейлист"),
-        ("playlist.decode", "Плейлист: декод"),
-        ("api.load", "API: мастер-плейлист"),
-        ("stream.master", "Поток: варианты"),
-        ("novelties.http", "Новинки: HTTP"),
-        ("novelties.parse", "Новинки: разметка"),
-    ]
+    /// Хвост списка — по два шага на каждый раздел из конфига, поэтому
+    /// третий раздел не потребует правок проверки.
+    private var order: [(id: String, name: String)] {
+        var steps: [(id: String, name: String)] = [
+            ("search.http", "Поиск: HTTP"),
+            ("search.parse", "Поиск: разметка"),
+            ("page.http", "Страница: HTTP"),
+            ("page.iframe", "Страница: плеер"),
+            ("info.parse", "Карточка: описание"),
+            ("embed.http", "Плеер: HTTP"),
+            ("embed.blob", "Плеер: плейлист"),
+            ("playlist.decode", "Плейлист: декод"),
+            ("api.load", "API: мастер-плейлист"),
+            ("stream.master", "Поток: варианты"),
+        ]
+        for section in config.sections {
+            steps.append(("\(section.id).http", "\(section.title): HTTP"))
+            steps.append(("\(section.id).parse", "\(section.title): разметка"))
+        }
+        return steps
+    }
 
     func run(query: String) async -> RecipeReport {
-        var builder = Builder(order: Self.order)
+        var builder = Builder(order: order)
         let http = HTTP()
         let extractor = KinogoExtractor(config: config)
 
@@ -193,31 +203,40 @@ struct RecipeCheck {
             return builder.failed(9, "мастер не читается: \(error)", started)
         }
 
-        // 10. Новинки: HTTP — страница категории живёт отдельно от поиска и
-        // страницы фильма, поэтому проверяется своим шагом.
-        started = Date()
-        guard let noveltiesURL = config.noveltiesURL(base: baseURL, page: 1) else {
-            return builder.failed(10, "в конфиге нет шаблона novelties", started)
-        }
-        let noveltiesHTML: String
-        do {
-            let (data, response) = try await http.data(noveltiesURL)
-            guard (200..<300).contains(response.statusCode) else {
-                return builder.failed(10, "HTTP \(response.statusCode)", started)
-            }
-            noveltiesHTML = String(data: data, encoding: .utf8) ?? ""
-            builder.ok(10, "HTTP \(response.statusCode), \(data.count) байт", started)
-        } catch {
-            return builder.failed(10, "запрос не прошёл: \(error)", started)
-        }
+        // 10. Разделы каталога: страница категории живёт отдельно от поиска и
+        // страницы фильма, поэтому у каждого раздела свой шаг HTTP и свой шаг
+        // разметки. Индексы идут от конца общей части, по два на раздел.
+        for (offset, section) in config.sections.enumerated() {
+            let httpIndex = Self.commonSteps + offset * 2
+            let parseIndex = httpIndex + 1
 
-        // 11. Новинки: разметка
-        started = Date()
-        let novelties = KinogoExtractor.parseListing(noveltiesHTML, base: baseURL, name: config.name)
-        guard let novelty = novelties.first else {
-            return builder.failed(11, "0 карточек: сменился класс блока или путь категории", started)
+            started = Date()
+            guard let sectionURL = section.url(base: baseURL, page: 1) else {
+                return builder.failed(httpIndex, "путь раздела не собирается в URL", started)
+            }
+            let sectionHTML: String
+            do {
+                let (data, response) = try await http.data(sectionURL)
+                guard (200..<300).contains(response.statusCode) else {
+                    return builder.failed(httpIndex, "HTTP \(response.statusCode)", started)
+                }
+                sectionHTML = String(data: data, encoding: .utf8) ?? ""
+                builder.ok(httpIndex, "HTTP \(response.statusCode), \(data.count) байт", started)
+            } catch {
+                return builder.failed(httpIndex, "запрос не прошёл: \(error)", started)
+            }
+
+            started = Date()
+            let movies = KinogoExtractor.parseListing(sectionHTML, base: baseURL, name: config.name)
+            guard let first = movies.first else {
+                return builder.failed(
+                    parseIndex,
+                    "0 карточек: сменился класс блока или путь категории",
+                    started
+                )
+            }
+            builder.ok(parseIndex, "\(movies.count) карточек, первая: \(first.title)", started)
         }
-        builder.ok(11, "\(novelties.count) карточек, первая: \(novelty.title)", started)
 
         return builder.report
     }
