@@ -13,6 +13,8 @@
       "noveltiesPage": "/v1new/page/{page}/",
       "films": "/filmy/",
       "filmsPage": "/filmy/page/{page}/",
+      "serials": "/serialy/",
+      "serialsPage": "/serialy/page/{page}/",
       "playlistAPI": "/api/playlist/load"
     }
   ]

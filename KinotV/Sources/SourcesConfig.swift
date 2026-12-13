@@ -31,6 +31,10 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     var films: String?
     /// Страница фильмов дальше первой: `/filmy/page/{page}/`.
     var filmsPage: String?
+    /// Первая страница сериалов: `/serialy/`. Пусто — источник их не отдаёт.
+    var serials: String?
+    /// Страница сериалов дальше первой: `/serialy/page/{page}/`.
+    var serialsPage: String?
 
     var baseURL: URL? { baseURLs.first.flatMap(URL.init(string:)) }
 
@@ -75,12 +79,29 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     /// Разделы каталога, у которых есть пути в конфиге: от них зависят меню,
     /// лента и шаги диагностики.
     var sections: [CatalogSection] {
-        [noveltiesSection, filmsSection].compactMap { $0 }
+        [noveltiesSection, filmsSection, serialsSection].compactMap { $0 }
+    }
+
+    /// Сериалы: тот же вид раздела, что фильмы и новинки, со своим `pageID`
+    /// фильтров (`cat__serialy`).
+    var serialsSection: CatalogSection? {
+        guard let serials, let serialsPage else { return nil }
+        return CatalogSection(
+            id: "serials",
+            title: "Сериалы",
+            firstPage: serials,
+            pageTemplate: serialsPage
+        )
     }
 
     /// Страница фильмов: первая — `films`, дальше — `filmsPage`.
     func filmsURL(base: URL, page: Int) -> URL? {
         filmsSection?.url(base: base, page: page)
+    }
+
+    /// Страница сериалов: первая — `serials`, дальше — `serialsPage`.
+    func serialsURL(base: URL, page: Int) -> URL? {
+        serialsSection?.url(base: base, page: page)
     }
 
     /// Шаблон пути с подстановками `{имя}` → URL. Подстановки есть и в пути
@@ -168,6 +189,12 @@ struct SourcesConfig: Codable, Hashable {
             }
             if merged.sources[index].filmsPage == nil {
                 merged.sources[index].filmsPage = base.filmsPage
+            }
+            if merged.sources[index].serials == nil {
+                merged.sources[index].serials = base.serials
+            }
+            if merged.sources[index].serialsPage == nil {
+                merged.sources[index].serialsPage = base.serialsPage
             }
         }
         return merged
