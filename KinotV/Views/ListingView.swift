@@ -42,13 +42,12 @@ struct ListingView: View {
             if let group = editing {
                 FilterSheet(
                     group: group,
-                    initial: feed.selection(for: group.key),
-                    combined: feed.combined(for: group),
-                    onApply: { ids, combined in
-                        feed.apply(ids, for: group.key, combined: combined)
+                    selected: feed.selection(for: group.key),
+                    onApply: { id in
+                        feed.apply(id, for: group.key)
                         closeSheet()
                     },
-                    onClose: { closeSheet() }
+                    onClose: closeSheet
                 )
             }
         }

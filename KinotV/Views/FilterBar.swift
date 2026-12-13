@@ -8,8 +8,8 @@ import SwiftUI
 /// прыгала при выборе.
 struct FilterBar: View {
     let groups: [FilterGroup]
-    /// Выбранные значения группы; пусто — фильтр не выбран.
-    let selection: (String) -> Set<Int>
+    /// Выбранное значение группы; `nil` — фильтр не выбран.
+    let selection: (String) -> Int?
     let hasFilter: Bool
     var focus: FocusState<String?>.Binding
     let onEdit: (FilterGroup) -> Void
@@ -36,25 +36,25 @@ struct FilterBar: View {
     }
 
     private func chip(_ group: FilterGroup) -> some View {
-        let ids = selection(group.key)
+        let id = selection(group.key)
         let isFocused = focus.wrappedValue == group.key
 
         return Button {
             onEdit(group)
         } label: {
             HStack(spacing: 10) {
-                Text(label(for: group, ids: ids))
+                Text(label(for: group, id: id))
                     .font(Theme.Text.label)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(Theme.Text.caption.weight(.semibold))
-                    .foregroundStyle(ids.isEmpty ? Theme.Palette.icon : Theme.Palette.textPrimary)
+                    .foregroundStyle(id == nil ? Theme.Palette.icon : Theme.Palette.textPrimary)
             }
-            .foregroundStyle(ids.isEmpty ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
+            .foregroundStyle(id == nil ? Theme.Palette.textSecondary : Theme.Palette.textPrimary)
             .padding(.horizontal, 18)
             .padding(.vertical, 10)
             .background(
-                ids.isEmpty ? Theme.Palette.surface : Theme.Palette.accent.opacity(0.35),
+                id == nil ? Theme.Palette.surface : Theme.Palette.accent.opacity(0.35),
                 in: Capsule()
             )
             .overlay {
@@ -89,15 +89,11 @@ struct FilterBar: View {
         .focusEffectDisabled()
     }
 
-    /// «Год», «Год: 2026», «Год: 3» — сколько выбрано, без перечисления
-    /// длинного списка стран.
-    private func label(for group: FilterGroup, ids: Set<Int>) -> String {
-        if ids.isEmpty {
+    /// «Год» или «Год: 2026» — без перечисления длинного списка стран.
+    private func label(for group: FilterGroup, id: Int?) -> String {
+        guard let id, let value = group.value(for: id) else {
             return group.title
         }
-        if ids.count == 1, let id = ids.first, let value = group.value(for: id) {
-            return "\(group.title): \(value.title)"
-        }
-        return "\(group.title): \(ids.count)"
+        return "\(group.title): \(value.title)"
     }
 }

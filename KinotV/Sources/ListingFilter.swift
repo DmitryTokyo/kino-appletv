@@ -11,16 +11,14 @@ struct FilterValue: Hashable, Identifiable {
 /// `key` — имя поля в cookie сайта: `y`, `g`, `p`, `c`. Наборы значений сайт
 /// печатает в странице (`window.__XSORT__`), поэтому списки жанров и стран не
 /// лежат в коде: сайт поменял справочник — поменялся и интерфейс.
+///
+/// В группе одно выбранное значение: сайт умеет списки и «И/ИЛИ», но на tvOS
+/// выбор нескольких значений стоит прокрутки до кнопки «Применить», а выигрыш
+/// в подборе фильма почти не виден.
 struct FilterGroup: Hashable, Identifiable {
     let key: String
     let title: String
     let values: [FilterValue]
-    /// У жанра выбранные значения можно складывать как «И» (фантастическая
-    /// комедия) или «ИЛИ» (или фантастика, или комедия). У года, страны и
-    /// подборок выбора нет — там всегда «ИЛИ».
-    let combineSelect: Bool
-    /// Как сайт считает значения по умолчанию: у жанра — «И».
-    let combinedByDefault: Bool
 
     var id: String { key }
 
@@ -37,9 +35,11 @@ struct FilterCatalog: Hashable {
     let pageID: String
     let sort: String
     let groups: [FilterGroup]
-    /// Применённые значения: `y → {118}`. Читаем из ответа, а не из своего
+    /// Применённые значения: `y → 118`. Читаем из ответа, а не из своего
     /// состояния: сервер — единственный, кто знает, что действительно фильтрует.
-    let applied: [String: Set<Int>]
+    /// Сайт умеет несколько значений на группу — берём первое, апка выбирает
+    /// одно.
+    let applied: [String: Int]
 
     /// Поля, которые показывает апка, по порядку. Перевода и качества нет:
     /// они не помогают выбрать фильм, а строку фильтров раздувают.
@@ -56,7 +56,7 @@ struct FilterCatalog: Hashable {
         }
 
         var groups: [FilterGroup] = []
-        var applied: [String: Set<Int>] = [:]
+        var applied: [String: Int] = [:]
 
         for key in supportedFields {
             guard let field = fields[key] as? [String: Any],
@@ -72,13 +72,11 @@ struct FilterCatalog: Hashable {
                 title: KinogoExtractor.decodeHTMLEntities(
                     field["title"] as? String ?? field["label"] as? String ?? key
                 ),
-                values: values,
-                combineSelect: field["combine_select"] as? Bool ?? false,
-                combinedByDefault: field["combined"] as? Bool ?? false
+                values: values
             ))
             let current = (field["current"] as? [Any])?.compactMap { $0 as? Int } ?? []
-            if !current.isEmpty {
-                applied[key] = Set(current)
+            if let first = current.first {
+                applied[key] = first
             }
         }
 
@@ -138,10 +136,8 @@ struct FilterCatalog: Hashable {
 struct ListingFilter: Equatable {
     var pageID: String
     var sort: String
-    /// `key → выбранные id`.
-    var selections: [String: Set<Int>]
-    /// Только у групп с «Сочетанием»: `true` — «И», `false` — «ИЛИ».
-    var combined: [String: Bool]
+    /// `key → выбранное значение`: одно на группу.
+    var selections: [String: Int]
     /// Порядок полей в cookie — как на странице, чтобы её можно было прочитать.
     var order: [String]
 
@@ -150,29 +146,20 @@ struct ListingFilter: Equatable {
         sort = catalog.sort
         selections = catalog.applied
         order = catalog.groups.map(\.key)
-        combined = Dictionary(uniqueKeysWithValues: catalog.groups
-            .filter(\.combineSelect)
-            .map { ($0.key, $0.combinedByDefault) })
     }
 
     /// Ничего не выбрано — cookie не нужна, страница отдаёт обычную выдачу.
     var isEmpty: Bool {
-        selections.values.allSatisfy(\.isEmpty)
+        selections.isEmpty
     }
 
-    /// Cookie для запроса: `xsort=cat__v1new|date|y=118/g=%2B5,32`.
-    /// `%2B` — это закодированный «+» («И»), `*` — «ИЛИ».
+    /// Cookie для запроса: `xsort=cat__v1new|date|y=118/g=5`.
     func cookie() -> String? {
         guard !isEmpty else { return nil }
         var parts: [String] = []
         for key in order {
-            guard let ids = selections[key], !ids.isEmpty else { continue }
-            var value = ""
-            if let and = combined[key] {
-                value = and ? "%2B" : "*"
-            }
-            value += ids.sorted().map(String.init).joined(separator: ",")
-            parts.append("\(key)=\(value)")
+            guard let id = selections[key] else { continue }
+            parts.append("\(key)=\(id)")
         }
         return "xsort=\(pageID)|\(sort)|" + parts.joined(separator: "/")
     }

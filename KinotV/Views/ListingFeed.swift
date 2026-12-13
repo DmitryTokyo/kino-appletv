@@ -56,16 +56,8 @@ final class ListingFeed: ObservableObject {
 
     /// Выбор группы для панели: что человек нажал, а после ответа — что сервер
     /// действительно применил (в ответе `filter` уже собран из каталога).
-    func selection(for key: String) -> Set<Int> {
-        if let filter {
-            return filter.selections[key] ?? []
-        }
-        return catalog?.applied[key] ?? []
-    }
-
-    /// «И» или «ИЛИ» у жанра; у групп без выбора всегда `true`.
-    func combined(for group: FilterGroup) -> Bool {
-        filter?.combined[group.key] ?? group.combinedByDefault
+    func selection(for key: String) -> Int? {
+        filter?.selections[key] ?? catalog?.applied[key]
     }
 
     /// Следующая страница. Пока одна грузится, вторая не начинается:
@@ -104,14 +96,10 @@ final class ListingFeed: ObservableObject {
                 movies = pager.movies
                 catalog = result.catalog
                 total = result.total
-                // Сервер — источник истины о том, что применено. «И/ИЛИ» он
-                // не возвращает (это localStorage сайта), поэтому переключатель
-                // сохраняем свой: иначе вторая страница ушла бы с другим
-                // сочетанием жанров.
-                if let catalog = result.catalog, let current = filter {
-                    var refreshed = ListingFilter(catalog: catalog)
-                    refreshed.combined = current.combined
-                    filter = refreshed
+                // Сервер — источник истины о том, что применено: его ответ
+                // и пересобирает фильтр для следующих страниц.
+                if let catalog = result.catalog, filter != nil {
+                    filter = ListingFilter(catalog: catalog)
                 }
             } else if let lastError {
                 pager.fail(page: page)
@@ -124,17 +112,12 @@ final class ListingFeed: ObservableObject {
         }
     }
 
-    /// Применить одну группу фильтра. Остальные группы сохраняются: панель
-    /// меняет только свою группу.
-    func apply(_ ids: Set<Int>, for key: String, combined: Bool) {
+    /// Применить одно значение группы; `nil` — снять фильтр группы. Остальные
+    /// группы сохраняются: панель меняет только свою.
+    func apply(_ id: Int?, for key: String) {
         guard let catalog else { return }
         var edited = filter ?? ListingFilter(catalog: catalog)
-        edited.selections[key] = ids
-        // Префикс «И/ИЛИ» в cookie есть только у жанра. Году и стране его
-        // ставить нельзя: сайт прочитает звёздочку как часть значения.
-        if catalog.groups.first(where: { $0.key == key })?.combineSelect == true {
-            edited.combined[key] = combined
-        }
+        edited.selections[key] = id
         reload(with: edited.isEmpty ? nil : edited)
     }
 

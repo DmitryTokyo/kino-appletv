@@ -111,7 +111,7 @@ struct NoveltiesTests {
         var filter = ListingFilter(catalog: try #require(
             FilterCatalog.parse(try Fixture.text("v1new.html"))
         ))
-        filter.selections["y"] = [118]
+        filter.selections["y"] = 118
 
         let page = try await KinogoExtractor(config: config, client: stub)
             .listing(section, page: 1, filter: filter, baseURL: base)
