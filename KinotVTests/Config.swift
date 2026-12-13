@@ -7,7 +7,9 @@ extension SourceConfig {
         baseURL: String = "https://kinogo.ec",
         playerHosts: [String] = ["cinemar.cc", "api.datavex.ws"],
         novelties: String? = "/v1new/",
-        noveltiesPage: String? = "/v1new/page/{page}/"
+        noveltiesPage: String? = "/v1new/page/{page}/",
+        films: String? = "/filmy/",
+        filmsPage: String? = "/filmy/page/{page}/"
     ) -> SourceConfig {
         SourceConfig(
             id: "kinogo",
@@ -19,7 +21,9 @@ extension SourceConfig {
             search: "/?do=search&subaction=search&story={query}",
             playlistAPI: "/api/playlist/load",
             novelties: novelties,
-            noveltiesPage: noveltiesPage
+            noveltiesPage: noveltiesPage,
+            films: films,
+            filmsPage: filmsPage
         )
     }
 }

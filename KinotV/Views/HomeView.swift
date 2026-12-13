@@ -4,7 +4,8 @@ import SwiftUI
 ///
 /// «Продолжить просмотр» наполняется из `WatchedStore`, «Новинки кино» — из
 /// источника (`ListingFeed`); «Хочу посмотреть» и «Обновления сериалов» —
-/// пока заглушки. Раздел «Новинки» открывается из сайдбара и по «Все ›» у ряда.
+/// пока заглушки. Разделы «Новинки» и «Фильмы» открываются из сайдбара;
+/// у новинок ещё и «Все ›» у ряда.
 struct HomeView: View {
     /// Фильм, открытый с карточки продолжения или постера новинок.
     @State private var details: Movie?
@@ -22,6 +23,13 @@ struct HomeView: View {
     /// Лента новинок одна на ряд и раздел: первый запрос уходит при открытии
     /// главной и кормит оба входа.
     @StateObject private var novelties = ListingFeed {
+        SourceRegistry.make(ConfigStore.shared)
+    }
+
+    /// Лента фильмов — на раздел из сайдбара. Ряда на главной у неё нет: первая
+    /// страница `/filmy/` — те же карточки, что у новинок, и ряд повторял бы
+    /// соседний. Запрос уходит при открытии раздела, а не с главной.
+    @StateObject private var films = ListingFeed(sectionID: "films") {
         SourceRegistry.make(ConfigStore.shared)
     }
 
@@ -60,6 +68,8 @@ struct HomeView: View {
                 rows
             case .novelties:
                 ListingView(title: "Новинки", feed: novelties, focus: $focus) { details = $0 }
+            case .films:
+                ListingView(title: "Фильмы", feed: films, focus: $focus) { details = $0 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -86,7 +96,7 @@ struct HomeView: View {
             // «Все» первого ряда: туда фокус попадёт по пути «вверх — вниз».
             .onMoveCommand { direction in
                 if direction == .down {
-                    focus = section == .novelties ? .noveltiesFirst : .firstCard
+                    focus = section == .home ? .firstCard : .sectionFirst
                 }
             }
         }
@@ -119,7 +129,7 @@ struct HomeView: View {
                             // на первый постер открытого раздела, иначе он
                             // падает на пункт сайдбара. Ждём следующего круга
                             // отрисовки: в момент смены раздела постера ещё нет.
-                            Task { @MainActor in focus = .noveltiesFirst }
+                            Task { @MainActor in focus = .sectionFirst }
                         }
                     )
                 }
@@ -136,6 +146,7 @@ struct HomeView: View {
 private enum HomeSection: Hashable {
     case home
     case novelties
+    case films
 }
 
 /// Menu в разделе главной: возврат на «Главную» вместо выхода из апки.
@@ -157,7 +168,8 @@ private struct ExitToHome: ViewModifier {
 /// Постоянный сайдбар: логотип, разделы и «Моя коллекция» (#9).
 ///
 /// Пункты — кнопки: фокус обязан ходить по меню стрелками. Открываются только
-/// «Главная» и «Новинки», остальные ждут своих задач; подсвечен текущий раздел.
+/// «Главная», «Фильмы» и «Новинки», остальные ждут своих задач; подсвечен
+/// текущий раздел.
 ///
 /// Свайп вправо любого пункта ведёт в контент, а не на поиск: поиск стоит на
 /// одной высоте с меню, и геометрически движок выбирает его (issue #52).
@@ -191,7 +203,7 @@ private struct Sidebar: View {
                         // Вправо из любого пункта — на первую карточку
                         // открытого раздела, а не на несуществующий экран
                         // пункта, у которого раздела ещё нет.
-                        focusTarget: current == .novelties ? .noveltiesFirst : .firstCard,
+                        focusTarget: current == .home ? .firstCard : .sectionFirst,
                         focus: focus
                     ) {
                         if let target { onSelect(target) }
@@ -217,6 +229,7 @@ private struct Sidebar: View {
     private func homeSection(for title: String) -> HomeSection? {
         switch title {
         case "Главная": .home
+        case "Фильмы": .films
         case "Новинки": .novelties
         default: nil
         }
