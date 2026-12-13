@@ -4,8 +4,8 @@ import SwiftUI
 ///
 /// «Продолжить просмотр» наполняется из `WatchedStore`, «Новинки кино» — из
 /// источника (`ListingFeed`); «Хочу посмотреть» и «Обновления сериалов» —
-/// пока заглушки. Разделы «Новинки» и «Фильмы» открываются из сайдбара;
-/// у новинок ещё и «Все ›» у ряда.
+/// пока заглушки. Разделы «Новинки», «Фильмы» и «Сериалы» открываются из
+/// сайдбара; у новинок ещё и «Все ›» у ряда.
 struct HomeView: View {
     /// Фильм, открытый с карточки продолжения или постера новинок.
     @State private var details: Movie?
@@ -30,6 +30,12 @@ struct HomeView: View {
     /// страница `/filmy/` — те же карточки, что у новинок, и ряд повторял бы
     /// соседний. Запрос уходит при открытии раздела, а не с главной.
     @StateObject private var films = ListingFeed(sectionID: "films") {
+        SourceRegistry.make(ConfigStore.shared)
+    }
+
+    /// Лента сериалов — тоже только для раздела из сайдбара: ряд на главной
+    /// «Обновления сериалов» пока заглушка каркаса.
+    @StateObject private var serials = ListingFeed(sectionID: "serials") {
         SourceRegistry.make(ConfigStore.shared)
     }
 
@@ -70,6 +76,8 @@ struct HomeView: View {
                 ListingView(title: "Новинки", feed: novelties, focus: $focus) { details = $0 }
             case .films:
                 ListingView(title: "Фильмы", feed: films, focus: $focus) { details = $0 }
+            case .serials:
+                ListingView(title: "Сериалы", feed: serials, focus: $focus) { details = $0 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -147,6 +155,7 @@ private enum HomeSection: Hashable {
     case home
     case novelties
     case films
+    case serials
 }
 
 /// Menu в разделе главной: возврат на «Главную» вместо выхода из апки.
@@ -168,8 +177,8 @@ private struct ExitToHome: ViewModifier {
 /// Постоянный сайдбар: логотип, разделы и «Моя коллекция» (#9).
 ///
 /// Пункты — кнопки: фокус обязан ходить по меню стрелками. Открываются только
-/// «Главная», «Фильмы» и «Новинки», остальные ждут своих задач; подсвечен
-/// текущий раздел.
+/// «Главная», «Фильмы», «Сериалы» и «Новинки», остальные ждут своих задач;
+/// подсвечен текущий раздел.
 ///
 /// Свайп вправо любого пункта ведёт в контент, а не на поиск: поиск стоит на
 /// одной высоте с меню, и геометрически движок выбирает его (issue #52).
@@ -230,6 +239,7 @@ private struct Sidebar: View {
         switch title {
         case "Главная": .home
         case "Фильмы": .films
+        case "Сериалы": .serials
         case "Новинки": .novelties
         default: nil
         }
