@@ -77,7 +77,9 @@ targets:
       - KinotV/Sources/KinogoRecipe.swift
       - KinotV/Sources/KinogoInline.swift
       - KinotV/Sources/KinogoExtractor.swift
-      - KinotV/Sources/NoveltiesPager.swift
+      - KinotV/Sources/CatalogSection.swift
+      - KinotV/Sources/ListingFilter.swift
+      - KinotV/Sources/ListingPager.swift
       - KinotV/Sources/DirectSource.swift
       - KinotV/Sources/StreamQuality.swift
       - KinotV/Sources/SocketOptions.swift

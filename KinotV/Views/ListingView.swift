@@ -1,14 +1,18 @@
 import SwiftUI
 
-/// Раздел «Новинки» внутри главной: сетка постеров, сайдбар остаётся.
+/// Раздел каталога: сетка постеров, строка фильтров и догрузка по фокусу.
 ///
-/// Подпись под сеткой показывает полное название постера в фокусе — как в
+/// Одна вьюха на любой раздел: ей передают заголовок и ленту, а пути и фильтры
+/// приходят из источника. Так второй раздел (фильмы, жанры) открывается новой
+/// записью в конфиге, а не копией экрана.
+///
+/// Подпись под фильтрами показывает полное название постера в фокусе — как в
 /// поиске. Догрузка идёт по фокусу на последнюю строку, а не по `onAppear`:
 /// 10 карточек — это два ряда, они все видны сразу, и сторожевой элемент ушёл
-/// бы в бесконечную предзагрузку. Ошибка не стирает уже показанное: внизу
-/// строка и «Повторить».
-struct NoveltiesPage: View {
-    @ObservedObject var feed: NoveltiesFeed
+/// бы в бесконечную предзагрузку. Ошибка не стирает уже показанное.
+struct ListingView: View {
+    let title: String
+    @ObservedObject var feed: ListingFeed
     /// Общий фокус главной: у первого постера своя точка входа из сайдбара.
     var focus: FocusState<HomeFocus?>.Binding
     /// Постер нажали: главная открывает карточку фильма.
@@ -16,6 +20,10 @@ struct NoveltiesPage: View {
 
     @ObservedObject private var watched = WatchedStore.shared
     @FocusState private var focusedID: String?
+    /// Фокус на чипах фильтров. Ключ — группа: «y», «g»…
+    @FocusState private var filterFocus: String?
+    /// Открытая панель значений. `nil` — панели нет.
+    @State private var editing: FilterGroup?
 
     /// 4 постера 260×390 в ряд: от 1920 остаются безопасные поля по 60,
     /// сайдбар 300 и поля контента 120 — 1380. 4·260 + 3·32 = 1136 влезает,
@@ -27,8 +35,41 @@ struct NoveltiesPage: View {
     )
 
     var body: some View {
+        ZStack {
+            content
+                .disabled(editing != nil)
+
+            if let group = editing {
+                FilterSheet(
+                    group: group,
+                    initial: feed.selection(for: group.key),
+                    combined: feed.combined(for: group),
+                    onApply: { ids, combined in
+                        feed.apply(ids, for: group.key, combined: combined)
+                        editing = nil
+                    },
+                    onClose: { editing = nil }
+                )
+            }
+        }
+        .onChange(of: activeID) { _, id in prefetch(id) }
+        .task { feed.loadFirstIfNeeded() }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let catalog = feed.catalog, !catalog.groups.isEmpty {
+                FilterBar(
+                    groups: catalog.groups,
+                    selection: feed.selection(for:),
+                    hasFilter: feed.hasFilter,
+                    focus: $filterFocus,
+                    onEdit: { editing = $0 },
+                    onReset: { feed.resetFilters() },
+                    onUp: { focus.wrappedValue = .search }
+                )
+            }
             caption
 
             ScrollView {
@@ -47,15 +88,23 @@ struct NoveltiesPage: View {
             .focusSection()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onChange(of: activeID) { _, id in prefetch(id) }
-        .task { feed.loadFirstIfNeeded() }
     }
 
     private var header: some View {
-        Text("Новинки")
-            .font(Theme.Text.screenTitle)
-            .padding(.horizontal, Theme.Metrics.contentPadding)
-            .padding(.top, 4)
+        HStack(alignment: .firstTextBaseline, spacing: 24) {
+            Text(title)
+                .font(Theme.Text.screenTitle)
+
+            Spacer(minLength: 0)
+
+            if feed.hasFilter, let total = feed.total {
+                Text("Найдено: \(total)")
+                    .font(Theme.Text.label)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+            }
+        }
+        .padding(.horizontal, Theme.Metrics.contentPadding)
+        .padding(.top, 4)
     }
 
     /// Строка есть всегда, чтобы сетка не прыгала при появлении фокуса.
@@ -76,9 +125,12 @@ struct NoveltiesPage: View {
             onOpen(movie)
         }
         .onMoveCommand { direction in
-            // Поиск стоит в правом верхнем углу далеко от первого ряда —
-            // движок фокуса сам туда не ходит, ведём руками (как на главной).
-            if direction == .up, index < Self.columnCount {
+            // Фильтры стоят над сеткой: вверх с первого ряда ведём на них,
+            // а с чипов вверх — на поиск (см. FilterBar).
+            guard direction == .up, index < Self.columnCount else { return }
+            if let first = feed.catalog?.groups.first {
+                filterFocus = first.key
+            } else {
                 focus.wrappedValue = .search
             }
         }
@@ -110,9 +162,19 @@ struct NoveltiesPage: View {
                 .font(Theme.Text.label)
                 .foregroundStyle(Theme.Palette.textSecondary)
         } else if feed.movies.isEmpty {
-            Text("Пока пусто")
-                .font(Theme.Text.label)
-                .foregroundStyle(Theme.Palette.textSecondary)
+            HStack(spacing: 24) {
+                Text(feed.hasFilter ? "По выбранным фильтрам ничего не нашлось." : "Пока пусто")
+                    .font(Theme.Text.label)
+                    .foregroundStyle(Theme.Palette.textSecondary)
+                if feed.hasFilter {
+                    Button("Сбросить фильтры") {
+                        feed.resetFilters()
+                    }
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.roundedRectangle)
+                    .controlSize(.large)
+                }
+            }
         }
     }
 

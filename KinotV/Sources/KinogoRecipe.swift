@@ -18,6 +18,10 @@ enum KinogoRecipe {
     /// «Страна:» в карточке и ссылки внутри — список стран.
     static let countryBlock = #"(?s)<b>Страна:</b>(.*?)</span>"#
     static let countryLink = #"<a [^>]*>([^<]+)</a>"#
+    /// Состояние фильтров страницы раздела: `window.__XSORT__ = {…}`.
+    static let xsortScript = "window.__XSORT__"
+    /// Сколько карточек осталось под фильтром: `<b id="xsort__count">2530</b>`.
+    static let listingTotal = #"id="xsort__count">\s*(\d+)"#
 
     // MARK: - Карточка фильма
 

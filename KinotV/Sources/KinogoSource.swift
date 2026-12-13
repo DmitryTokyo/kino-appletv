@@ -31,31 +31,50 @@ final class KinogoSource: VideoSource {
     }
 
     func search(_ query: String) async throws -> [Movie] {
-        try await listing { try await extractor.search(query, baseURL: $0) }
+        try await onMirror(
+            { try await extractor.search(query, baseURL: $0) },
+            empty: { $0.isEmpty }
+        ) ?? []
     }
 
-    /// Новинки: та же логика зеркал, что у поиска, — мёртвый домен
-    /// пропускаем, ответивший запоминаем.
-    func novelties(page: Int) async throws -> [Movie] {
-        try await listing { try await extractor.novelties(page: page, baseURL: $0) }
+    /// Разделы каталога из конфига. Пока он один — новинки; фильтры и лента
+    /// общие, поэтому второй раздел появится здесь же.
+    var sections: [CatalogSection] {
+        [config.noveltiesSection].compactMap { $0 }
+    }
+
+    func listing(
+        _ section: CatalogSection,
+        page: Int,
+        filter: ListingFilter?
+    ) async throws -> ListingPage {
+        // Пустая страница — законный ответ (под фильтром ничего не нашлось),
+        // поэтому здесь не переходим к следующему зеркалу, в отличие от поиска.
+        try await onMirror(
+            { try await extractor.listing(section, page: page, filter: filter, baseURL: $0) },
+            empty: { _ in false }
+        ) ?? ListingPage(movies: [], catalog: nil, total: nil)
     }
 
     /// Первое зеркало, ответившее непустой выдачей. Все ответили пусто —
     /// это «ничего не нашлось» или конец страниц, а не сбой.
-    private func listing(_ load: (URL) async throws -> [Movie]) async throws -> [Movie] {
+    private func onMirror<T>(
+        _ load: (URL) async throws -> T,
+        empty: (T) -> Bool
+    ) async throws -> T? {
         var lastError: Error?
         for base in pool.urls {
             do {
-                let found = try await load(base)
-                guard !found.isEmpty else { continue }
+                let value = try await load(base)
+                guard !empty(value) else { continue }
                 pool.remember(base)
-                return found
+                return value
             } catch {
                 lastError = error
             }
         }
         if let lastError, pool.urls.count == 1 { throw lastError }
-        return []
+        return nil
     }
 
     func resolve(_ movie: Movie, track: Track?, episode: Episode?) async throws -> ResolvedStream {

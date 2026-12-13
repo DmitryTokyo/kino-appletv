@@ -101,9 +101,16 @@ struct ResolvedStream {
 protocol VideoSource {
     var name: String { get }
     func search(_ query: String) async throws -> [Movie]
-    /// Новинки каталога: страница 1 — свежие обновления источника. Пусто —
-    /// источник их не отдаёт (прямая ссылка) или страницы закончились.
-    func novelties(page: Int) async throws -> [Movie]
+    /// Разделы каталога, которые источник умеет листать: «Новинки», «Фильмы».
+    /// Пусто — источник их не отдаёт (прямая ссылка).
+    var sections: [CatalogSection] { get }
+    /// Страница раздела: карточки, каталог фильтров и общее число под фильтром.
+    /// `filter` уходит cookie; `nil` — обычная выдача без фильтров.
+    func listing(
+        _ section: CatalogSection,
+        page: Int,
+        filter: ListingFilter?
+    ) async throws -> ListingPage
     /// Озвучки фильма. Пусто — у источника нет выбора (прямая ссылка).
     func tracks(_ movie: Movie) async throws -> [Track]
     /// Сезоны сериала. Пусто — это фильм или источник не делит на сезоны.
@@ -149,8 +156,15 @@ struct MovieCard {
 }
 
 extension VideoSource {
-    /// У источника нет страницы новинок — раздел остаётся пустым.
-    func novelties(page: Int) async throws -> [Movie] { [] }
+    /// У источника нет разделов каталога — раздел остаётся пустым.
+    var sections: [CatalogSection] { [] }
+    func listing(
+        _ section: CatalogSection,
+        page: Int,
+        filter: ListingFilter?
+    ) async throws -> ListingPage {
+        ListingPage(movies: [], catalog: nil, total: nil)
+    }
     func info(_ movie: Movie) async throws -> MovieInfo? { nil }
     func tracks(_ movie: Movie) async throws -> [Track] { [] }
     func seasons(_ movie: Movie) async throws -> [Season] { [] }
