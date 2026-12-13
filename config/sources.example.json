@@ -15,7 +15,8 @@
       "filmsPage": "/filmy/page/{page}/",
       "serials": "/serialy/",
       "serialsPage": "/serialy/page/{page}/",
-      "playlistAPI": "/api/playlist/load"
+      "playlistAPI": "/api/playlist/load",
+      "collections": "/podborki.html"
     }
   ]
 }

@@ -43,6 +43,16 @@ struct KinogoExtractor {
         return try await listing(section, page: page, filter: nil, baseURL: baseURL).movies
     }
 
+    /// Список подборок: обложки, названия и счётчики плашек. Адреса подборок
+    /// приходят ссылками с этих плашек — по ним лента и листается.
+    func collections(baseURL: URL) async throws -> [CatalogCollection] {
+        guard let url = config.collectionsURL(base: baseURL) else {
+            throw KinogoError.listingNotConfigured
+        }
+        let html = try await client.string(url)
+        return Self.parseCollections(html, base: baseURL)
+    }
+
     /// Страница раздела каталога: карточки, каталог фильтров и общее число под
     /// фильтром. Фильтр уходит cookie `xsort` — сайт отдаёт уже отфильтрованную
     /// страницу, отдельного API у фильтров нет.
@@ -96,6 +106,40 @@ struct KinogoExtractor {
             ))
         }
         return movies
+    }
+
+    /// Плашки подборок: `<li class="js-collection">` с обложкой, счётчиком и
+    /// названием. Описание подборки здесь не нужно — оно на странице самой
+    /// подборки, а плашке хватает пути, подписи, картинки и числа.
+    static func parseCollections(_ html: String, base: URL) -> [CatalogCollection] {
+        var seen = Set<String>()
+        var collections: [CatalogCollection] = []
+
+        for block in html.components(separatedBy: KinogoRecipe.collectionBlock) {
+            guard let href = HTTP.firstMatch(in: block, pattern: KinogoRecipe.collectionLink, group: 1),
+                  let rawTitle = HTTP.firstMatch(in: block, pattern: KinogoRecipe.collectionTitle, group: 1),
+                  let url = URL(string: href, relativeTo: base)?.absoluteURL,
+                  url.host == base.host,
+                  !url.path.isEmpty,
+                  seen.insert(url.path).inserted else { continue }
+
+            let title = Self.decodeHTMLEntities(rawTitle).trimmingCharacters(in: .whitespaces)
+            guard !title.isEmpty else { continue }
+
+            let cover = HTTP.firstMatch(in: block, pattern: KinogoRecipe.collectionCover, group: 1)
+            // `URL.path` теряет последний слэш: `…/Marvel` вместо `…/Marvel/`.
+            // Сайт живёт по адресу со слэшем, и страницы подборки к нему
+            // приписываются, поэтому возвращаем его.
+            let path = url.path.hasSuffix("/") ? url.path : url.path + "/"
+            collections.append(CatalogCollection(
+                path: path,
+                title: title,
+                count: HTTP.firstMatch(in: block, pattern: KinogoRecipe.collectionCount, group: 1)
+                    .flatMap(Int.init),
+                coverURL: cover.flatMap { URL(string: $0, relativeTo: base)?.absoluteURL }
+            ))
+        }
+        return collections
     }
 
     /// Страны из карточки выдачи: `<b>Страна:</b><a …>США</a>, <a …>Австралия</a>`.

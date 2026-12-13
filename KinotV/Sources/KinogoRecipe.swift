@@ -23,6 +23,20 @@ enum KinogoRecipe {
     /// Сколько карточек осталось под фильтром: `<b id="xsort__count">2530</b>`.
     static let listingTotal = #"id="xsort__count">\s*(\d+)"#
 
+    // MARK: - Подборки
+
+    /// Плашка подборки в списке: `<li class="js-collection">`. Делим по тегу
+    /// целиком, чтобы имя класса из скрипта не давало пустой блок.
+    static let collectionBlock = #"<li class="js-collection""#
+    /// Ссылка плашки на страницу подборки: `<a href="…" class="collect-block">`.
+    static let collectionLink = #"<a href="([^"]+)" class="collect-block""#
+    /// Обложка плашки лежит фоном в стиле: `url('/uploads/mini/podborki/…jpg')`.
+    static let collectionCover = #"url\('([^']+)'\)"#
+    /// Счётчик карточек на обложке: `<span class="collect-numm">2099</span>`.
+    static let collectionCount = #"class="collect-numm">(\d+)"#
+    /// Название подборки: `<span class="hyphenate">Netflix</span>`.
+    static let collectionTitle = #"class="hyphenate">([^<]+)"#
+
     // MARK: - Карточка фильма
 
     /// Метаданные в schema.org; устойчивее вёрстки.

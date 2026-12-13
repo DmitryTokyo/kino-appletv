@@ -14,10 +14,17 @@ struct ListingPager {
     private(set) var loadingPage: Int?
     private var nextPage = 1
 
-    /// Страница, которую пора качать; `nil` — уже грузим или список кончился.
-    /// Пока не пришёл ответ, второй запрос не начнётся.
-    mutating func begin() -> Int? {
+    /// Страница, которую пора качать; `nil` — уже грузим, список кончился или
+    /// все карточки уже на экране. `total` — счётчик под фильтром из ответа:
+    /// догружать нечего, когда карточек на экране столько же, сколько нашлось.
+    /// Под фильтром сайт на страницу за последней отвечает 404, а не пустой
+    /// выдачей, поэтому лишний запрос — это ошибка на экране.
+    mutating func begin(total: Int? = nil) -> Int? {
         guard hasMore, loadingPage == nil else { return nil }
+        if let total, movies.count >= total {
+            hasMore = false
+            return nil
+        }
         loadingPage = nextPage
         return nextPage
     }

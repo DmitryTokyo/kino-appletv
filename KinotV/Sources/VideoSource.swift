@@ -104,6 +104,8 @@ protocol VideoSource {
     /// Разделы каталога, которые источник умеет листать: «Новинки», «Фильмы».
     /// Пусто — источник их не отдаёт (прямая ссылка).
     var sections: [CatalogSection] { get }
+    /// Подборки источника: плашки со страницы подборок. Пусто — их нет.
+    func collections() async throws -> [CatalogCollection]
     /// Страница раздела: карточки, каталог фильтров и общее число под фильтром.
     /// `filter` уходит cookie; `nil` — обычная выдача без фильтров.
     func listing(
@@ -158,6 +160,8 @@ struct MovieCard {
 extension VideoSource {
     /// У источника нет разделов каталога — раздел остаётся пустым.
     var sections: [CatalogSection] { [] }
+    /// У источника нет подборок — раздел остаётся пустым.
+    func collections() async throws -> [CatalogCollection] { [] }
     func listing(
         _ section: CatalogSection,
         page: Int,

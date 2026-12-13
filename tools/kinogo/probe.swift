@@ -21,7 +21,11 @@ struct Probe {
         guard let config = SourcesConfig.file(configPath) else {
             fail("конфиг не прочитан: \(configPath)")
         }
-        guard let source = config.first(kind: "kinogo") else {
+        // Поля, которых в конфиге на диске ещё нет (новый раздел добавили в
+        // апке), берём из примера — как это делает ConfigStore.
+        let example = SourcesConfig.file("config/sources.example.json")
+        let source = config.fillingMissingListings(from: example).first(kind: "kinogo")
+        guard let source else {
             fail("в конфиге нет включённого источника kinogo: \(configPath)")
         }
         guard let baseURL = source.baseURL else {

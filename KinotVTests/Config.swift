@@ -11,7 +11,8 @@ extension SourceConfig {
         films: String? = "/filmy/",
         filmsPage: String? = "/filmy/page/{page}/",
         serials: String? = "/serialy/",
-        serialsPage: String? = "/serialy/page/{page}/"
+        serialsPage: String? = "/serialy/page/{page}/",
+        collections: String? = "/podborki.html"
     ) -> SourceConfig {
         SourceConfig(
             id: "kinogo",
@@ -27,7 +28,8 @@ extension SourceConfig {
             films: films,
             filmsPage: filmsPage,
             serials: serials,
-            serialsPage: serialsPage
+            serialsPage: serialsPage,
+            collections: collections
         )
     }
 }
