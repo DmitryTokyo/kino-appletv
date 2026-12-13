@@ -113,7 +113,14 @@ struct HomeView: View {
                     NoveltyRow(
                         movies: Array(novelties.movies.prefix(4)),
                         onOpen: { details = $0 },
-                        onAll: { section = .novelties }
+                        onAll: {
+                            section = .novelties
+                            // Фокус ушёл вместе с нажатой ссылкой: ставим его
+                            // на первый постер открытого раздела, иначе он
+                            // падает на пункт сайдбара. Ждём следующего круга
+                            // отрисовки: в момент смены раздела постера ещё нет.
+                            Task { @MainActor in focus = .noveltiesFirst }
+                        }
                     )
                 }
             }
@@ -282,11 +289,14 @@ private struct SkeletonRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 Text(title)
                     .font(Theme.Text.sectionTitle)
+                    .lineLimit(1)
 
                 Spacer(minLength: 0)
 
                 AllLink(action: {})
             }
+            // Как у настоящего ряда: «Все» — над последней плашкой.
+            .frame(width: cardsWidth, alignment: .leading)
 
             HStack(spacing: Theme.Metrics.cardSpacing) {
                 ForEach(0..<count, id: \.self) { index in
@@ -301,6 +311,12 @@ private struct SkeletonRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
+    }
+
+    /// Ширина ряда плашек: по ней выравнивается «Все» в заголовке.
+    private var cardsWidth: CGFloat {
+        CGFloat(count) * SkeletonCard.posterWidth
+            + CGFloat(max(count - 1, 0)) * Theme.Metrics.cardSpacing
     }
 }
 
