@@ -46,14 +46,25 @@ struct ListingView: View {
                     combined: feed.combined(for: group),
                     onApply: { ids, combined in
                         feed.apply(ids, for: group.key, combined: combined)
-                        editing = nil
+                        closeSheet()
                     },
-                    onClose: { editing = nil }
+                    onClose: { closeSheet() }
                 )
             }
         }
         .onChange(of: activeID) { _, id in prefetch(id) }
         .task { feed.loadFirstIfNeeded() }
+    }
+
+    /// Закрывает панель и возвращает фокус на чип, который её открыл: пока
+    /// панель висит, контент с фильтрами отключён (`disabled`), и движок
+    /// фокуса при закрытии уводит его на пункт сайдбара. Ждём следующего
+    /// круга отрисовки — тогда строка фильтров снова включена.
+    private func closeSheet() {
+        guard let key = editing?.key else { return }
+        editing = nil
+        filterFocus = nil
+        DispatchQueue.main.async { filterFocus = key }
     }
 
     private var content: some View {
