@@ -102,6 +102,41 @@ struct NoveltiesTests {
         #expect(stub.requests.map { $0.url?.absoluteString } == ["https://kinogo.ec/v1new/page/2/"])
     }
 
+    @Test("Фильтр уходит cookie xsort, ответ отдаёт каталог и счётчик")
+    func listingWithFilter() async throws {
+        let stub = try StubHTTP()
+            .on("https://kinogo.ec/v1new/", fixture: "v1new.html")
+        let config = SourceConfig.kinogo()
+        let section = try #require(config.noveltiesSection)
+        var filter = ListingFilter(catalog: try #require(
+            FilterCatalog.parse(try Fixture.text("v1new.html"))
+        ))
+        filter.selections["y"] = [118]
+
+        let page = try await KinogoExtractor(config: config, client: stub)
+            .listing(section, page: 1, filter: filter, baseURL: base)
+
+        #expect(page.movies.count == 10)
+        #expect(page.total == 2530)
+        #expect(page.catalog?.pageID == "cat__v1new")
+        #expect(
+            stub.requests.first?.value(forHTTPHeaderField: "Cookie")
+                == "xsort=cat__v1new|date|y=118"
+        )
+    }
+
+    @Test("Без фильтра cookie не отправляется")
+    func listingWithoutFilter() async throws {
+        let stub = try StubHTTP()
+            .on("https://kinogo.ec/v1new/", fixture: "v1new.html")
+        let section = try #require(SourceConfig.kinogo().noveltiesSection)
+
+        _ = try await KinogoExtractor(config: .kinogo(), client: stub)
+            .listing(section, page: 1, filter: nil, baseURL: base)
+
+        #expect(stub.requests.first?.value(forHTTPHeaderField: "Cookie") == nil)
+    }
+
     @Test("Нет шаблона — ошибка настройки, а не пустой список")
     func missingTemplateThrows() async {
         let extractor = KinogoExtractor(

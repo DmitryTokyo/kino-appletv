@@ -1,10 +1,10 @@
 import Foundation
 import Testing
 
-/// Пагинатор новинок — единственное место, где живут номер страницы, дедуп
+/// Пагинатор раздела — единственное место, где живут номер страницы, дедуп
 /// и конец списка. Тесты без сети и вьюх: именно эти ветки ломаются молча.
-@Suite("Новинки: пагинатор")
-struct NoveltiesPagerTests {
+@Suite("Раздел: пагинатор")
+struct ListingPagerTests {
     private func movie(_ id: String) -> Movie {
         Movie(
             id: id,
@@ -17,7 +17,7 @@ struct NoveltiesPagerTests {
 
     @Test("Страницы идут по порядку, пока не кончатся")
     func pages() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         #expect(pager.begin() == 1)
         #expect(pager.begin() == nil) // первая ещё в полёте
 
@@ -32,7 +32,7 @@ struct NoveltiesPagerTests {
 
     @Test("Пустая страница — конец списка")
     func emptyPage() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         _ = pager.begin()
         pager.finish(page: 1, with: [movie("a")])
 
@@ -46,7 +46,7 @@ struct NoveltiesPagerTests {
 
     @Test("Повтор со сдвигом выдачи не задваивается")
     func duplicatesAcrossPages() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         _ = pager.begin()
         pager.finish(page: 1, with: [movie("a"), movie("b")])
 
@@ -58,7 +58,7 @@ struct NoveltiesPagerTests {
 
     @Test("Страница без новых фильмов — конец, а не бесконечная загрузка")
     func pageWithoutNewMovies() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         _ = pager.begin()
         pager.finish(page: 1, with: [movie("a")])
 
@@ -72,7 +72,7 @@ struct NoveltiesPagerTests {
 
     @Test("Повтор внутри одной страницы не задваивается")
     func duplicatesInPage() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         _ = pager.begin()
         pager.finish(page: 1, with: [movie("a"), movie("a")])
 
@@ -81,7 +81,7 @@ struct NoveltiesPagerTests {
 
     @Test("Ошибка оставляет ту же страницу следующей")
     func failureRetriesSamePage() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         _ = pager.begin()
         pager.finish(page: 1, with: [movie("a")])
 
@@ -96,7 +96,7 @@ struct NoveltiesPagerTests {
 
     @Test("Ответ и ошибка чужой страницы игнорируются")
     func staleAnswer() {
-        var pager = NoveltiesPager()
+        var pager = ListingPager()
         _ = pager.begin()
 
         pager.finish(page: 2, with: [movie("x")])

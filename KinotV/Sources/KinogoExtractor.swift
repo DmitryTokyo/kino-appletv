@@ -37,11 +37,36 @@ struct KinogoExtractor {
     /// Страница новинок: та же разметка карточки, что в выдаче поиска, —
     /// поэтому разбор общий, различаются только адрес и номер страницы.
     func novelties(page: Int, baseURL: URL) async throws -> [Movie] {
-        guard let url = config.noveltiesURL(base: baseURL, page: page) else {
+        guard let section = config.noveltiesSection else {
             throw KinogoError.listingNotConfigured
         }
+        return try await listing(section, page: page, filter: nil, baseURL: baseURL).movies
+    }
+
+    /// Страница раздела каталога: карточки, каталог фильтров и общее число под
+    /// фильтром. Фильтр уходит cookie `xsort` — сайт отдаёт уже отфильтрованную
+    /// страницу, отдельного API у фильтров нет.
+    func listing(
+        _ section: CatalogSection,
+        page: Int,
+        filter: ListingFilter?,
+        baseURL: URL
+    ) async throws -> ListingPage {
+        guard let url = section.url(base: baseURL, page: page) else {
+            throw KinogoError.listingNotConfigured
+        }
+        let client = filter?.cookie().map { self.client.with(headers: ["Cookie": $0]) } ?? self.client
         let html = try await client.string(url)
-        return Self.parseListing(html, base: baseURL, name: config.name)
+        return ListingPage(
+            movies: Self.parseListing(html, base: baseURL, name: config.name),
+            catalog: FilterCatalog.parse(html),
+            total: Self.parseTotal(html)
+        )
+    }
+
+    /// Общее число карточек под фильтром; `nil` — страница без счётчика.
+    static func parseTotal(_ html: String) -> Int? {
+        HTTP.firstMatch(in: html, pattern: KinogoRecipe.listingTotal, group: 1).flatMap(Int.init)
     }
 
     /// Карточки выдачи: блоки `<div id="…" class="shortstory">`. Так выглядят
@@ -936,7 +961,7 @@ extension KinogoError {
         case .malformedURL, .playlistDecodeFailed, .apiFailed, .infoNotFound:
             return "Сайт ответил не так, как мы ждём. Попробуй ещё раз."
         case .listingNotConfigured:
-            return "В настройках источника нет адреса новинок."
+            return "В настройках источника нет адреса раздела."
         }
     }
 }

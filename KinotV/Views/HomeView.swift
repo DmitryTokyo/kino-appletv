@@ -3,7 +3,7 @@ import SwiftUI
 /// Главная — постоянный сайдбар и ряды (#35, #9).
 ///
 /// «Продолжить просмотр» наполняется из `WatchedStore`, «Новинки кино» — из
-/// источника (`NoveltiesFeed`); «Хочу посмотреть» и «Обновления сериалов» —
+/// источника (`ListingFeed`); «Хочу посмотреть» и «Обновления сериалов» —
 /// пока заглушки. Раздел «Новинки» открывается из сайдбара и по «Все ›» у ряда.
 struct HomeView: View {
     /// Фильм, открытый с карточки продолжения или постера новинок.
@@ -21,7 +21,7 @@ struct HomeView: View {
 
     /// Лента новинок одна на ряд и раздел: первый запрос уходит при открытии
     /// главной и кормит оба входа.
-    @StateObject private var novelties = NoveltiesFeed {
+    @StateObject private var novelties = ListingFeed {
         SourceRegistry.make(ConfigStore.shared)
     }
 
@@ -59,7 +59,7 @@ struct HomeView: View {
             case .home:
                 rows
             case .novelties:
-                NoveltiesPage(feed: novelties, focus: $focus) { details = $0 }
+                ListingView(title: "Новинки", feed: novelties, focus: $focus) { details = $0 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -40,9 +40,15 @@ struct SourceConfig: Codable, Identifiable, Hashable {
     /// Страница новинок: первая — `novelties`, дальше — `noveltiesPage`.
     /// Пусто — шаблон не настроен.
     func noveltiesURL(base: URL, page: Int) -> URL? {
-        let template = page <= 1 ? novelties : noveltiesPage
-        guard let template else { return nil }
-        return url(base: base, template: template, values: ["page": String(page)])
+        noveltiesSection?.url(base: base, page: page)
+    }
+
+    /// Новинки как раздел общего вида: лента и фильтры не знают, что раздел
+    /// называется «новинки», — им нужны только пути. Второй раздел добавится
+    /// сюда же, когда для него появятся пути в конфиге.
+    var noveltiesSection: CatalogSection? {
+        guard let novelties, let noveltiesPage else { return nil }
+        return CatalogSection(id: "novelties", firstPage: novelties, pageTemplate: noveltiesPage)
     }
 
     /// Шаблон пути с подстановками `{имя}` → URL. Подстановки есть и в пути
