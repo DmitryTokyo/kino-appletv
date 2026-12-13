@@ -1,34 +1,24 @@
 import Foundation
 import SwiftUI
 
-/// Панель значений одной группы фильтра: отметить несколько, применить,
-/// отменить.
+/// Панель значений одной группы фильтра: выбор один, нажал — применилось.
 ///
 /// Панель, а не меню: у подборок 86 значений, у стран 40 — `Menu` на tvOS
 /// прокручивается вслепую и не показывает выбранное. Здесь значения лежат
 /// сеткой, видны сразу и отмечаются галочкой.
+///
+/// Кнопки «Применить» нет: до неё пришлось бы прокручивать весь список стран.
+/// Нажатие закрывает панель и применяет значение; повторное нажатие выбранного
+/// снимает фильтр группы.
 struct FilterSheet: View {
     let group: FilterGroup
-    let onApply: (Set<Int>, Bool) -> Void
+    /// Выбранное значение группы до открытия панели.
+    let selected: Int?
+    /// `nil` — фильтр группы снят.
+    let onApply: (Int?) -> Void
     let onClose: () -> Void
 
-    @State private var draft: Set<Int>
-    @State private var and: Bool
     @FocusState private var focusedValue: Int?
-
-    init(
-        group: FilterGroup,
-        initial: Set<Int>,
-        combined: Bool,
-        onApply: @escaping (Set<Int>, Bool) -> Void,
-        onClose: @escaping () -> Void
-    ) {
-        self.group = group
-        self.onApply = onApply
-        self.onClose = onClose
-        _draft = State(initialValue: initial)
-        _and = State(initialValue: combined)
-    }
 
     private let columns = [
         GridItem(.adaptive(minimum: 290), spacing: 12, alignment: .leading),
@@ -42,16 +32,26 @@ struct FilterSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 header
 
-                ScrollView {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-                        ForEach(group.values) { value in
-                            valueButton(value)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
+                            ForEach(group.values) { value in
+                                valueButton(value)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    // Открываем на выбранном значении: у стран и подборок оно
+                    // может быть далеко внизу, и прокручивать до него заново
+                    // не нужно.
+                    .onAppear {
+                        guard let target = initialFocus else { return }
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(target, anchor: .center)
+                            focusedValue = target
                         }
                     }
-                    .padding(.vertical, 6)
                 }
-
-                actions
             }
             .padding(32)
             .frame(width: 1000, height: 760)
@@ -61,15 +61,17 @@ struct FilterSheet: View {
                     .strokeBorder(Theme.Palette.hairline, lineWidth: 1)
             }
         }
-        .defaultFocus($focusedValue, group.values.first?.id)
-        // `defaultFocus` не перебивает уже стоящий фокус (чип фильтра за
-        // панелью), поэтому ставим его явно на первое значение.
-        .onAppear {
-            guard let first = group.values.first?.id else { return }
-            DispatchQueue.main.async { focusedValue = first }
-        }
+        .defaultFocus($focusedValue, initialFocus)
         .onExitCommand(perform: onClose)
         .transition(.opacity)
+    }
+
+    /// Выбранное значение, если оно ещё есть в справочнике сайта; иначе первое.
+    private var initialFocus: Int? {
+        if let selected, group.value(for: selected) != nil {
+            return selected
+        }
+        return group.values.first?.id
     }
 
     private var header: some View {
@@ -79,27 +81,23 @@ struct FilterSheet: View {
 
             Spacer(minLength: 24)
 
-            Text(draft.isEmpty ? "Ничего не выбрано" : "Выбрано: \(draft.count)")
+            Text("Выбор применяется сразу")
                 .font(Theme.Text.label)
                 .foregroundStyle(Theme.Palette.textSecondary)
         }
     }
 
     private func valueButton(_ value: FilterValue) -> some View {
-        let selected = draft.contains(value.id)
+        let isSelected = selected == value.id
         let focused = focusedValue == value.id
 
         return Button {
-            if selected {
-                draft.remove(value.id)
-            } else {
-                draft.insert(value.id)
-            }
+            onApply(isSelected ? nil : value.id)
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(Theme.Text.title)
-                    .foregroundStyle(selected ? Theme.Palette.accent : Theme.Palette.textTertiary)
+                    .foregroundStyle(isSelected ? Theme.Palette.accent : Theme.Palette.textTertiary)
 
                 Text(value.title)
                     .font(Theme.Text.label)
@@ -128,44 +126,7 @@ struct FilterSheet: View {
         .focusEffectDisabled()
         .focused($focusedValue, equals: value.id)
         .accessibilityLabel(value.title)
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private var actions: some View {
-        HStack(spacing: 16) {
-            if group.combineSelect {
-                Button(and ? "Сочетание: И" : "Сочетание: ИЛИ") {
-                    and.toggle()
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.roundedRectangle)
-                .accessibilityHint(
-                    and
-                        ? "Выбранные значения ищутся вместе"
-                        : "Хватит любого из выбранных значений"
-                )
-            }
-
-            if !draft.isEmpty {
-                Button("Очистить") {
-                    draft = []
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.roundedRectangle)
-            }
-
-            Spacer(minLength: 0)
-
-            Button("Отмена", action: onClose)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.roundedRectangle)
-
-            Button("Применить") {
-                onApply(draft, and)
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.roundedRectangle)
-            .tint(Theme.Palette.accent)
-        }
+        .accessibilityHint(isSelected ? "Снять фильтр" : "Применить фильтр")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
