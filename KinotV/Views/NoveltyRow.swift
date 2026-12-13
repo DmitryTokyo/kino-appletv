@@ -19,11 +19,16 @@ struct NoveltyRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 24) {
                 Text("Новинки кино")
                     .font(Theme.Text.sectionTitle)
+                    .lineLimit(1)
 
                 Spacer(minLength: 0)
 
                 AllLink(action: onAll)
             }
+            // «Все» стоит над последним постером, а не у правого края
+            // контента: только оттуда движок фокуса ведёт на неё вверх,
+            // а не в ряд выше.
+            .frame(width: cardsWidth, alignment: .leading)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Theme.Metrics.cardSpacing) {
@@ -48,6 +53,13 @@ struct NoveltyRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
+    }
+
+    /// Ширина ряда постеров: по ней выравнивается «Все» в заголовке.
+    private var cardsWidth: CGFloat {
+        let count = CGFloat(movies.count)
+        guard count > 0 else { return 0 }
+        return count * PosterButton.width + (count - 1) * Theme.Metrics.cardSpacing
     }
 }
 
