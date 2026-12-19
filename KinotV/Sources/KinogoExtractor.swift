@@ -562,15 +562,52 @@ struct KinogoExtractor {
     /// озвучки. Нет названия в этой серии — первый лист серии, как и у
     /// datavex: чужая озвучка хуже дорожки по умолчанию.
     static func legacyLeaf(for episodeID: String?, trackID: String?, in tree: [KinogoTrack]) -> KinogoTrack? {
-        let leaves = legacyLeaves(tree)
-        let wanted = leaves.filter { leaf in
+        let wanted = legacyLeaves(for: episodeID, in: tree)
+        return (wanted.first { trackMatches($0.track.id, $0.track.title, trackID) }
+            ?? wanted.first)?.track
+    }
+
+    /// Листья одной серии (или все — у фильма). Отдельно от выбора дорожки:
+    /// по ним `resolve` и ищет озвучку, и понимает, нашлась ли она вообще.
+    static func legacyLeaves(for episodeID: String?, in tree: [KinogoTrack]) -> [LegacyLeaf] {
+        legacyLeaves(tree).filter { leaf in
             guard let episodeID else { return true }
             let parts = episodeID.split(separator: ":").compactMap { Int($0) }
             return parts.count == 2 && leaf.season == parts[0] && leaf.episode == parts[1]
         }
-        return (wanted.first {
-            $0.track.id == trackID || plainText($0.track.title) == trackID
-        } ?? wanted.first)?.track
+    }
+
+    /// Совпадает ли дорожка с выбором человека: сперва точно (id или имя), а
+    /// потом по «ключу студии». Ключ нужен, потому что одну и ту же студию
+    /// плееры подписывают по-разному: datavex — «TVShows», cinemar — «TVShows
+    /// (Проф. многоголосый)». Без него выбор, сохранённый с одного плеера, не
+    /// нашёлся бы на другом, и играла бы дорожка по умолчанию.
+    static func trackMatches(_ id: String?, _ title: String, _ trackID: String?) -> Bool {
+        guard let trackID else { return false }
+        if id == trackID { return true }
+        let name = plainText(title)
+        if name == trackID { return true }
+        let key = studioKey(trackID)
+        return !key.isEmpty && studioKey(name) == key
+    }
+
+    /// «Ключ студии» для сравнения озвучек между плеерами: без скобочных
+    /// пометок («(Проф. многоголосый)», «(укр)»), в нижнем регистре и только
+    /// буквы и цифры. «HDRezka Studio» и «HDrezka Studio (многоголосый)» дают
+    /// один ключ, «Сербин Юрий» и «Ю. Сербин» — разные (порядок слов), такие
+    /// остаются на своём плеере.
+    static func studioKey(_ name: String) -> String {
+        let withoutQualifiers = name.replacingOccurrences(
+            of: #"\([^)]*\)"#,
+            with: " ",
+            options: .regularExpression
+        )
+        return String(
+            plainText(withoutQualifiers)
+                .lowercased()
+                .unicodeScalars
+                .filter { CharacterSet.alphanumerics.contains($0) }
+        )
     }
 
     /// Карточка целиком одним заходом на сайт: страница и embed качаются по
@@ -603,24 +640,47 @@ struct KinogoExtractor {
     /// умолчанию: у каждой серии свой набор, и номер одной серии в другой
     /// означал бы другую озвучку.
     /// `episodeID` — id серии из `seasons()` в виде «сезон:серия».
+    /// `requireTrack` — если у ответившего плеера нужной озвучки нет, перейти
+    /// на другой, а не играть дорожку по умолчанию. Так явный выбор студии
+    /// честно отдаёт cinemar, даже когда список имён datavex перепутан; если
+    /// и там её нет, второй заход уже без требования играет что есть.
     func resolve(
         pageURL: URL,
         baseURL: URL,
         trackID: String? = nil,
         episodeID: String? = nil,
         preferring preferred: String? = nil,
-        avoiding player: String? = nil
+        avoiding avoidingPlayer: String? = nil,
+        requireTrack: Bool = false
     ) async throws -> ResolvedStream {
         let playlist = try await playlist(
             pageURL: pageURL,
             baseURL: baseURL,
             preferring: preferred,
-            avoiding: player
+            avoiding: avoidingPlayer
         )
+
+        // Нужной озвучки у этого плеера нет, а просили честно её — уходим на
+        // другой плеер (его же и запрашивали избегать нельзя: иначе цикл).
+        func fallback() async throws -> ResolvedStream {
+            try await resolve(
+                pageURL: pageURL,
+                baseURL: baseURL,
+                trackID: trackID,
+                episodeID: episodeID,
+                preferring: nil,
+                avoiding: playlist.player,
+                requireTrack: false
+            )
+        }
+        let canFallback = requireTrack && trackID != nil && avoidingPlayer != playlist.player
 
         switch playlist {
         case let .legacy(playerURL, tree):
-            guard let picked = Self.legacyLeaf(for: episodeID, trackID: trackID, in: tree)
+            let wanted = Self.legacyLeaves(for: episodeID, in: tree)
+            let strict = wanted.first { Self.trackMatches($0.track.id, $0.track.title, trackID) }
+            if canFallback, strict == nil { return try await fallback() }
+            guard let picked = (strict ?? wanted.first)?.track
             else { throw KinogoError.playlistEmpty }
             let stream = try await loadStream(picked, playerURL: playerURL)
             guard let streamURL = URL(string: stream.file) else { throw KinogoError.malformedURL }
@@ -658,11 +718,13 @@ struct KinogoExtractor {
             } else {
                 throw KinogoError.playlistEmpty
             }
+            let index = Self.audioIndex(trackID, names: names)
+            if canFallback, index == nil { return try await fallback() }
             guard let streamURL = URL(string: file) else { throw KinogoError.malformedURL }
             return ResolvedStream(
                 url: streamURL,
                 headers: Self.headers(for: playerURL, config: config),
-                audio: Self.audioIndex(trackID, names: names),
+                audio: index,
                 audioCount: names.count,
                 subtitles: Self.subtitleTracks(subtitles),
                 duration: duration,
@@ -680,10 +742,14 @@ struct KinogoExtractor {
     /// Номер дорожки в мастере HLS серии. `trackID` — название озвучки: набор
     /// у серий разный, поэтому ищем имя, а не разбираем число. Названия нет
     /// (серия его не предлагает, список устарел) — `nil`: играет дорожка по
-    /// умолчанию, а не чужая озвучка.
+    /// умолчанию, а не чужая озвучка. Если точного имени нет, пробуем по ключу
+    /// студии: выбор мог быть сохранён с другого плеера, где подпись иная.
     static func audioIndex(_ trackID: String?, names: [String]) -> Int? {
-        guard let trackID, let index = names.firstIndex(of: trackID) else { return nil }
-        return index
+        guard let trackID else { return nil }
+        if let index = names.firstIndex(of: trackID) { return index }
+        let key = studioKey(trackID)
+        guard !key.isEmpty else { return nil }
+        return names.firstIndex { studioKey($0) == key }
     }
 
     static func episode(for id: String, in player: KinogoInline) -> KinogoEpisode? {

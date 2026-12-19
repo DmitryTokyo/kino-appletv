@@ -605,6 +605,15 @@ struct DetailView: View {
         }
     }
 
+    /// Какой плеер предпочесть при запуске. Выбор человека рукой — первым.
+    /// Иначе, если он явно выбрал озвучку, идём на плеер с честными подписями
+    /// (cinemar), чтобы студия не оказалась перепутанной. Ничего не выбирал —
+    /// основной плеер, как и раньше.
+    private var preferredPlayer: String? {
+        playback.player(for: movie)
+            ?? (playback.audio(for: movie) != nil ? source?.accurateTrackPlayer : nil)
+    }
+
     private func play() {
         guard let source else { return }
         // Нажал «Смотреть» — фильм попадает в список просмотренного.
@@ -619,7 +628,7 @@ struct DetailView: View {
                     movie,
                     track: selectedTrack,
                     episode: nil,
-                    preferring: playback.player(for: movie),
+                    preferring: preferredPlayer,
                     avoiding: nil
                 )
                 status = ""

@@ -97,6 +97,10 @@ final class KinogoSource: VideoSource {
 
     /// Тот же поток другим плеером: `preferring` — выбранный человеком,
     /// `avoiding` — играющий сейчас (переключение в плеере).
+    ///
+    /// Когда плеер задан (явный выбор студии через `accurateTrackPlayer` или
+    /// рукой человека) и выбрана озвучка, требуем её: нет у этого плеера —
+    /// уходим на другой, а не играем чужую дорожку.
     func resolve(
         _ movie: Movie,
         track: Track?,
@@ -110,8 +114,17 @@ final class KinogoSource: VideoSource {
             trackID: track?.id,
             episodeID: episode?.id,
             preferring: preferred,
-            avoiding: player
+            avoiding: player,
+            requireTrack: track?.id != nil && preferred != nil && player == nil
         )
+    }
+
+    /// Плеер, чьи подписи озвучек честны: у cinemar каждая студия — отдельная
+    /// ссылка, подпись не съедет, в отличие от параллельного списка имён у
+    /// datavex. Туда и уходим на явный выбор студии. Нет cinemar в конфиге —
+    /// некуда уходить.
+    var accurateTrackPlayer: String? {
+        playerNames.first { $0 == "cinemar" }
     }
 
     func tracks(_ movie: Movie) async throws -> [Track] {
