@@ -228,6 +228,15 @@ struct EpisodeView: View {
         watched.toggle(episode, of: movie, seasons: seasons)
     }
 
+    /// Какой плеер предпочесть при запуске. Выбор человека рукой — первым.
+    /// Иначе, если он явно выбрал озвучку, идём на плеер с честными подписями
+    /// (cinemar), чтобы студия не оказалась перепутанной. Ничего не выбирал —
+    /// основной плеер, как и раньше.
+    private var preferredPlayer: String? {
+        playback.player(for: movie)
+            ?? (playback.audio(for: movie) != nil ? source?.accurateTrackPlayer : nil)
+    }
+
     private func play() {
         guard let source else { return }
         // «Смотреть» ничего не отмечает: серия становится просмотренной по 90%
@@ -240,7 +249,7 @@ struct EpisodeView: View {
                     movie,
                     track: track,
                     episode: episode,
-                    preferring: playback.player(for: movie),
+                    preferring: preferredPlayer,
                     avoiding: nil
                 )
                 status = ""

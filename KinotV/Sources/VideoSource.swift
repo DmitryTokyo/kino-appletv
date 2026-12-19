@@ -140,6 +140,15 @@ protocol VideoSource {
     func info(_ movie: Movie) async throws -> MovieInfo?
     /// Всё для внутренней страницы за один заход на сайт.
     func card(_ movie: Movie) async -> MovieCard
+    /// Плеер источника с честными подписями озвучек — на него экран уходит,
+    /// когда человек явно выбрал студию. `nil` — такого нет, выбор остаётся
+    /// на основном плеере.
+    var accurateTrackPlayer: String? { get }
+}
+
+extension VideoSource {
+    /// По умолчанию отдельного «честного» плеера нет (прямая ссылка, один плеер).
+    var accurateTrackPlayer: String? { nil }
 }
 
 /// Что карточка узнаёт о фильме.
